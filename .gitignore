@@ -23,3 +23,7 @@ Thumbs.db
 # Local env
 .env
 .env.local
+
+# 部署暂存目录（tools/deploy.sh 使用）
+.deploy-stage/
+.deploy-gh-pages/
