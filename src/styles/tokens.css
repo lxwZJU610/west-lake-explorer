@@ -1,0 +1,77 @@
+/* =============================================================================
+   West Lake Explorer — design tokens
+   Oriental-minimal: ink & stone greys, a single muted vermilion accent,
+   warm parchment text. Everything is a compact overlay over the 3D scene.
+   ============================================================================= */
+
+:root {
+  /* --- Palette: ink & stone ------------------------------------------------ */
+  --ink-900: #0e0d0c;
+  --ink-800: #16151300;
+  --ink-750: #1c1a18;
+  --ink-700: #24211e;
+  --ink-600: #302c28;
+  --ink-500: #423d38;
+  --ink-400: #5c554e;
+  --ink-300: #7d756c;
+
+  /* --- Palette: parchment text -------------------------------------------- */
+  --paper: #f5f0e6;
+  --paper-dim: #d8d1c4;
+  --paper-faint: #a89f92;
+
+  /* --- Accent: muted vermilion (朱砂) ------------------------------------- */
+  --accent: #b0453a;
+  --accent-soft: #c9695c;
+  --accent-deep: #8a342b;
+  --accent-glow: rgba(176, 69, 58, 0.28);
+
+  /* --- Surfaces ----------------------------------------------------------- */
+  --panel-bg: rgba(20, 19, 17, 0.62);
+  --panel-bg-solid: rgba(20, 19, 17, 0.88);
+  --panel-bg-raised: rgba(240, 235, 224, 0.06);
+  --panel-bg-hover: rgba(245, 240, 230, 0.09);
+
+  /* --- Hairlines ---------------------------------------------------------- */
+  --hairline: rgba(245, 240, 230, 0.14);
+  --hairline-strong: rgba(245, 240, 230, 0.24);
+  --hairline-accent: rgba(176, 69, 58, 0.55);
+
+  /* --- Type --------------------------------------------------------------- */
+  --font-cjk: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+    "Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Micro Hei", sans-serif;
+  --font-latin: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-stack: var(--font-latin), var(--font-cjk);
+  --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", Menlo, Consolas,
+    "Liberation Mono", monospace;
+
+  /* --- Geometry ----------------------------------------------------------- */
+  --radius: 3px;
+  --radius-lg: 5px;
+  --gap: 10px;
+  --pad: 12px 14px;
+  --blur: 14px;
+
+  /* --- Shadows ------------------------------------------------------------ */
+  --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 34px rgba(0, 0, 0, 0.36);
+  --shadow-float: 0 8px 26px rgba(0, 0, 0, 0.45);
+
+  /* --- Safe areas --------------------------------------------------------- */
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+
+  /**
+   * Extra bottom clearance for the Netlify site badge.
+   *
+   * Netlify injects a "Powered by Netlify" badge pinned at bottom:9px on any site it hosts.
+   * On a phone that badge sat directly on top of the weather sheet and the view-mode bar,
+   * making both partly untappable. Rather than hiding somebody else's badge, the layout
+   * reserves room for it: every bottom-anchored element adds this on top of --safe-b.
+   *
+   * Zero by default so a self-hosted build is unaffected.
+   */
+  --netlify-badge: 0px;
+  --safe-l: env(safe-area-inset-left, 0px);
+}

@@ -1,0 +1,28 @@
+{
+  "version": 0.6,
+  "generator": "Overpass API 0.7.62.11 87bfad18",
+  "osm3s": {
+    "timestamp_osm_base": "2026-10-16T08:28:36Z",
+    "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+  },
+  "elements": [
+
+{
+  "type": "relation",
+  "id": 5740510,
+  "bounds": {
+    "minlat": 30.2397022,
+    "minlon": 120.1388441,
+    "maxlat": 30.2427314,
+    "maxlon": 120.1421829
+  },
+  "tags": {
+    "landuse": "forest",
+    "name": "小瀛洲",
+    "place": "island",
+    "type": "multipolygon"
+  }
+}
+
+  ]
+}

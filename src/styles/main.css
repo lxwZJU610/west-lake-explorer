@@ -1,0 +1,14 @@
+/* =============================================================================
+   西湖漫游 · West Lake Explorer — stylesheet entry point
+   Loaded directly from index.html via <link rel="stylesheet" href="/src/styles/main.css">.
+   Vite resolves the @import chain and bundles them into one CSS asset.
+
+   Order matters: tokens first, then base, then components, then overlays.
+   ============================================================================= */
+
+@import "./tokens.css";
+@import "./base.css";
+@import "./hud.css";
+@import "./labels.css";
+@import "./overlays.css";
+@import "./environment.css";

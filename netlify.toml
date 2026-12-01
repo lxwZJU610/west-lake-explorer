@@ -1,0 +1,58 @@
+# Netlify build configuration.
+#
+# Netlify runs this in its own Linux container after each `git push`, so the site is
+# rebuilt from source — the built `dist/` never has to be committed (it is gitignored).
+
+[build]
+  # `npm run build` runs: tsc --noEmit (type gate) -> inline critical CSS -> vite build.
+  # Using the full script rather than `build:only` means a TypeScript error FAILS the
+  # deploy instead of shipping a broken bundle.
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+  # Vite needs a modern Node; 22 is what this project is developed against.
+
+# ---------------------------------------------------------------------------
+# Headers
+# ---------------------------------------------------------------------------
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    # The app is self-contained (no third-party scripts), so a strict policy costs nothing
+    # and blocks any injected script from running.
+    X-Frame-Options = "SAMEORIGIN"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "geolocation=(), microphone=(), camera=()"
+
+# Hashed bundles are content-addressed, so they can be cached forever. A new build emits
+# new filenames and the HTML points at those.
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+# The service worker must never be served stale, or clients get stuck on an old version.
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+# The HTML entry point must be revalidated on every load so a new deploy is picked up.
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+# ---------------------------------------------------------------------------
+# SPA fallback
+# ---------------------------------------------------------------------------
+# The app is a single page with hash/query state; any unknown path should still load it
+# rather than 404ing.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

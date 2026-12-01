@@ -1,0 +1,858 @@
+{
+  "version": 0.6,
+  "generator": "Overpass API 0.7.62.11 87bfad18",
+  "osm3s": {
+    "timestamp_osm_base": "2026-10-16T08:25:31Z",
+    "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+  },
+  "elements": [
+
+{
+  "type": "node",
+  "id": 293400662,
+  "lat": 30.2399079,
+  "lon": 120.1409416,
+  "tags": {
+    "alt_name:en": "Six Harmonies Pagoda",
+    "name": "雷峰夕照",
+    "name:en": "Leifeng Pagoda in Evening Glow",
+    "note": "西湖十景",
+    "note:en": "Ten Scenes of West Lake",
+    "tourism": "viewpoint"
+  }
+},
+{
+  "type": "node",
+  "id": 1468743757,
+  "lat": 30.2312935,
+  "lon": 120.1444623,
+  "tags": {
+    "name": "南屏晚钟",
+    "name:en": "Evening Bell Ringing on Nanping Hill",
+    "note": "西湖十景",
+    "note:en": "Ten Scenes of West Lake",
+    "tourism": "viewpoint",
+    "wikidata": "Q10907489"
+  }
+},
+{
+  "type": "node",
+  "id": 1468743758,
+  "lat": 30.2419031,
+  "lon": 120.1510760,
+  "tags": {
+    "name": "柳浪闻莺",
+    "name:en": "Orioles Singing in the Willows",
+    "note": "西湖十景",
+    "note:en": "Ten Scenes of West Lake",
+    "tourism": "viewpoint",
+    "wikidata": "Q11109951",
+    "wikipedia": "zh:柳浪闻莺"
+  }
+},
+{
+  "type": "node",
+  "id": 1468743763,
+  "lat": 30.2499250,
+  "lon": 120.1180970,
+  "tags": {
+    "name": "双峰插云",
+    "name:en": "Twin Peaks Piercing the Clouds",
+    "note": "西湖十景",
+    "note:en": "Ten Scenes of West Lake",
+    "tourism": "viewpoint"
+  }
+},
+{
+  "type": "node",
+  "id": 1468743785,
+  "lat": 30.2516070,
+  "lon": 120.1269040,
+  "tags": {
+    "name": "曲院风荷",
+    "name:en": "Wind and Lotus at the Crooked Courtyard",
+    "note": "西湖十景",
+    "note:en": "Ten Scenes of West Lake",
+    "tourism": "viewpoint",
+    "wikidata": "Q11090831"
+  }
+},
+{
+  "type": "node",
+  "id": 1468743788,
+  "lat": 30.2394753,
+  "lon": 120.1397779,
+  "tags": {
+    "name": "三潭印月",
+    "name:en": "Three Ponds Mirroring the Moon",
+    "note": "西湖十景",
+    "note:en": "Ten Scenes of West Lake",
+    "tourism": "attraction"
+  }
+},
+{
+  "type": "node",
+  "id": 1468743804,
+  "lat": 30.2542019,
+  "lon": 120.1416133,
+  "tags": {
+    "name": "平湖秋月",
+    "name:en": "Autumn Moon over the Calm Lake",
+    "note": "西湖十景",
+    "note:en": "Ten Scenes of West Lake",
+    "tourism": "viewpoint"
+  }
+},
+{
+  "type": "node",
+  "id": 1881729397,
+  "lat": 30.2343860,
+  "lon": 120.1373920,
+  "tags": {
+    "name": "花港观鱼",
+    "name:en": "Viewing Fish at Flower Pond",
+    "note": "西湖十景",
+    "note:en": "Ten Scenes of West Lake",
+    "tourism": "viewpoint"
+  }
+},
+{
+  "type": "node",
+  "id": 4427428617,
+  "lat": 30.2547024,
+  "lon": 120.1414654,
+  "tags": {
+    "information": "board",
+    "name": "平湖秋月",
+    "name:en": "Autumn Moon over the Calm Lake",
+    "name:zh": "平湖秋月",
+    "name:zh-Hans-CN": "平湖秋月",
+    "name:zh-Hant-CN": "平湖秋月",
+    "note": "西湖十景",
+    "note:en": "Ten Scenes of West Lake",
+    "tourism": "information"
+  }
+},
+{
+  "type": "node",
+  "id": 4427428624,
+  "lat": 30.2504698,
+  "lon": 120.1317871,
+  "tags": {
+    "information": "board",
+    "name": "曲院风荷",
+    "name:en": "Wind and Lotus at the Crooked Courtyard",
+    "name:zh": "曲院风荷",
+    "name:zh-Hans-CN": "曲院风荷",
+    "name:zh-Hant-CN": "曲院風荷",
+    "note": "西湖十景",
+    "note:en": "Ten Scenes of West Lake",
+    "tourism": "information"
+  }
+},
+{
+  "type": "node",
+  "id": 5312284654,
+  "lat": 30.2633417,
+  "lon": 120.1433748,
+  "tags": {
+    "man_made": "tower",
+    "name": "保俶塔",
+    "name:en": "Baochu Tower",
+    "tower:construction": "tower",
+    "tower:type": "pagoda",
+    "wikidata": "Q977249"
+  }
+},
+{
+  "type": "node",
+  "id": 9035381272,
+  "lat": 30.2541939,
+  "lon": 120.1377806,
+  "tags": {
+    "name": "孤山",
+    "place": "island"
+  }
+},
+{
+  "type": "node",
+  "id": 12831600202,
+  "lat": 30.2554827,
+  "lon": 120.1398716,
+  "tags": {
+    "name": "孤山公园露营点",
+    "tourism": "camp_site"
+  }
+},
+{
+  "type": "node",
+  "id": 12831603301,
+  "lat": 30.2552535,
+  "lon": 120.1393059,
+  "tags": {
+    "name": "孤山公园-鲁迅铜像",
+    "tourism": "attraction"
+  }
+},
+{
+  "type": "way",
+  "id": 4326973,
+  "center": {
+    "lat": 30.2543676,
+    "lon": 120.1336079
+  },
+  "tags": {
+    "cycleway": "lane",
+    "highway": "unclassified",
+    "lanes": "1",
+    "lit": "yes",
+    "name": "孤山路",
+    "name:en": "Gushan Road",
+    "name:zh": "孤山路",
+    "name:zh-Latn-pinyin": "Gūshān Lù",
+    "source": "survey"
+  }
+},
+{
+  "type": "way",
+  "id": 4326974,
+  "center": {
+    "lat": 30.2540389,
+    "lon": 120.1407437
+  },
+  "tags": {
+    "cycleway": "yes",
+    "highway": "unclassified",
+    "lanes": "1",
+    "lit": "yes",
+    "motorcar": "no",
+    "name": "白堤",
+    "name:en": "Baidi Causeway",
+    "name:zh": "白堤",
+    "name:zh-Latn-pinyin": "Báidī",
+    "source": "survey"
+  }
+},
+{
+  "type": "way",
+  "id": 4335991,
+  "center": {
+    "lat": 30.2536635,
+    "lon": 120.1309684
+  },
+  "tags": {
+    "bicycle": "no",
+    "cycleway": "no",
+    "highway": "pedestrian",
+    "lanes": "1",
+    "lit": "yes",
+    "motor_vehicle": "no",
+    "name": "苏堤",
+    "name:en": "Sudi",
+    "name:zh": "苏堤",
+    "name:zh-Latn-pinyin": "Sūdī"
+  }
+},
+{
+  "type": "way",
+  "id": 28538249,
+  "center": {
+    "lat": 30.2531220,
+    "lon": 120.1363711
+  },
+  "tags": {
+    "cycleway": "lane",
+    "highway": "unclassified",
+    "lanes": "1",
+    "lit": "yes",
+    "name": "孤山路",
+    "name:en": "Gushan Road",
+    "name:zh": "孤山路",
+    "name:zh-Latn-pinyin": "Gūshān Lù",
+    "source": "survey"
+  }
+},
+{
+  "type": "way",
+  "id": 28538250,
+  "center": {
+    "lat": 30.2540486,
+    "lon": 120.1339488
+  },
+  "tags": {
+    "bridge": "yes",
+    "cycleway": "lane",
+    "highway": "unclassified",
+    "lanes": "1",
+    "lit": "yes",
+    "name": "西泠桥",
+    "name:en": "Xiling Bridge",
+    "name:zh": "西泠桥",
+    "source": "survey"
+  }
+},
+{
+  "type": "way",
+  "id": 28538285,
+  "center": {
+    "lat": 30.2570140,
+    "lon": 120.1436602
+  },
+  "tags": {
+    "bicycle": "no",
+    "bridge": "yes",
+    "cycleway": "yes",
+    "highway": "pedestrian",
+    "lanes": "1",
+    "lit": "yes",
+    "motor_vehicle": "no",
+    "motorcar": "no",
+    "name": "锦带桥",
+    "name:en": "Jindai Bridge",
+    "name:zh": "锦带桥",
+    "name:zh-Latn-pinyin": "Báidī",
+    "source": "survey"
+  }
+},
+{
+  "type": "way",
+  "id": 28538286,
+  "center": {
+    "lat": 30.2589556,
+    "lon": 120.1453418
+  },
+  "tags": {
+    "bicycle": "no",
+    "cycleway": "yes",
+    "highway": "pedestrian",
+    "lanes": "1",
+    "lit": "yes",
+    "motor_vehicle": "no",
+    "motorcar": "no",
+    "name": "白堤",
+    "name:en": "Bai causeway",
+    "name:zh": "白堤",
+    "name:zh-Latn-pinyin": "Báidī",
+    "source": "survey",
+    "surface": "asphalt"
+  }
+},
+{
+  "type": "way",
+  "id": 28538289,
+  "center": {
+    "lat": 30.2609008,
+    "lon": 120.1470303
+  },
+  "tags": {
+    "bicycle": "no",
+    "bridge": "yes",
+    "cycleway": "yes",
+    "highway": "pedestrian",
+    "lanes": "1",
+    "lit": "yes",
+    "motor_vehicle": "no",
+    "motorcar": "no",
+    "name": "断桥",
+    "name:en": "Broken Bridge",
+    "name:zh": "断桥",
+    "name:zh-Latn-pinyin": "Báidī",
+    "source": "survey"
+  }
+},
+{
+  "type": "way",
+  "id": 28538290,
+  "center": {
+    "lat": 30.2614785,
+    "lon": 120.1475042
+  },
+  "tags": {
+    "bicycle": "no",
+    "cycleway": "yes",
+    "highway": "pedestrian",
+    "lanes": "1",
+    "lit": "yes",
+    "motorcar": "no",
+    "name": "白堤",
+    "name:en": "Baidi",
+    "name:zh": "白堤",
+    "name:zh-Latn-pinyin": "Báidī",
+    "source": "survey",
+    "surface": "asphalt"
+  }
+},
+{
+  "type": "way",
+  "id": 29416781,
+  "center": {
+    "lat": 30.2555699,
+    "lon": 120.1422839
+  },
+  "tags": {
+    "bicycle": "no",
+    "cycleway": "yes",
+    "highway": "pedestrian",
+    "lanes": "1",
+    "lit": "yes",
+    "motorcar": "no",
+    "name": "白堤",
+    "name:en": "Baidi",
+    "name:zh": "白堤",
+    "name:zh-Latn-pinyin": "Báidī",
+    "source": "survey"
+  }
+},
+{
+  "type": "way",
+  "id": 30072125,
+  "center": {
+    "lat": 30.2527813,
+    "lon": 120.1312717
+  },
+  "tags": {
+    "bicycle": "no",
+    "bridge": "yes",
+    "cycleway": "no",
+    "highway": "pedestrian",
+    "lanes": "1",
+    "lit": "yes",
+    "motor_vehicle": "no",
+    "name": "跨虹桥",
+    "name:en": "Crossing the Rainbows Bridge",
+    "name:zh": "跨虹桥"
+  }
+},
+{
+  "type": "way",
+  "id": 30072127,
+  "center": {
+    "lat": 30.2517125,
+    "lon": 120.1315903
+  },
+  "tags": {
+    "bicycle": "no",
+    "cycleway": "no",
+    "highway": "pedestrian",
+    "lanes": "1",
+    "lit": "yes",
+    "motor_vehicle": "no",
+    "name": "苏堤",
+    "name:en": "Sudi",
+    "name:zh": "苏堤",
+    "name:zh-Latn-pinyin": "Sūdī",
+    "surface": "asphalt"
+  }
+},
+{
+  "type": "way",
+  "id": 30072130,
+  "center": {
+    "lat": 30.2463764,
+    "lon": 120.1333581
+  },
+  "tags": {
+    "bicycle": "no",
+    "bridge": "yes",
+    "cycleway": "no",
+    "highway": "pedestrian",
+    "lanes": "1",
+    "layer": "1",
+    "lit": "yes",
+    "motor_vehicle": "no",
+    "name": "压堤桥",
+    "name:en": "Suppressing dyke Bridge",
+    "name:zh": "压堤桥",
+    "surface": "asphalt"
+  }
+},
+{
+  "type": "way",
+  "id": 30072131,
+  "center": {
+    "lat": 30.2439178,
+    "lon": 120.1340722
+  },
+  "tags": {
+    "bicycle": "no",
+    "cycleway": "no",
+    "highway": "pedestrian",
+    "lanes": "1",
+    "lit": "yes",
+    "motor_vehicle": "no",
+    "name": "苏堤",
+    "name:en": "Sudi",
+    "name:zh": "苏堤",
+    "name:zh-Latn-pinyin": "Sūdī",
+    "surface": "asphalt"
+  }
+},
+{
+  "type": "way",
+  "id": 30072138,
+  "center": {
+    "lat": 30.2391571,
+    "lon": 120.1355676
+  },
+  "tags": {
+    "bicycle": "no",
+    "cycleway": "no",
+    "highway": "pedestrian",
+    "lanes": "1",
+    "lit": "yes",
+    "motor_vehicle": "no",
+    "name": "苏堤",
+    "name:en": "Sudi",
+    "name:zh": "苏堤",
+    "name:zh-Latn-pinyin": "Sūdī",
+    "surface": "asphalt"
+  }
+},
+{
+  "type": "way",
+  "id": 30072139,
+  "center": {
+    "lat": 30.2413980,
+    "lon": 120.1348050
+  },
+  "tags": {
+    "bicycle": "no",
+    "bridge": "yes",
+    "cycleway": "no",
+    "highway": "pedestrian",
+    "lanes": "1",
+    "lit": "yes",
+    "motor_vehicle": "no",
+    "name": "望山桥",
+    "name:en": "Viewing hills Bridge",
+    "name:zh": "望山桥",
+    "surface": "asphalt"
+  }
+},
+{
+  "type": "way",
+  "id": 30072144,
+  "center": {
+    "lat": 30.2369192,
+    "lon": 120.1363571
+  },
+  "tags": {
+    "bicycle": "no",
+    "bridge": "yes",
+    "cycleway": "no",
+    "highway": "pedestrian",
+    "lanes": "1",
+    "lit": "yes",
+    "motor_vehicle": "no",
+    "name": "锁澜桥",
+    "name:en": "Locking waves Bridge",
+    "name:zh": "锁澜桥",
+    "surface": "asphalt"
+  }
+},
+{
+  "type": "way",
+  "id": 30072145,
+  "center": {
+    "lat": 30.2349175,
+    "lon": 120.1375315
+  },
+  "tags": {
+    "bicycle": "no",
+    "cycleway": "no",
+    "highway": "pedestrian",
+    "lanes": "1",
+    "lit": "yes",
+    "motor_vehicle": "no",
+    "name": "苏堤",
+    "name:en": "Sudi",
+    "name:zh": "苏堤",
+    "name:zh-Latn-pinyin": "Sūdī",
+    "surface": "asphalt"
+  }
+},
+{
+  "type": "way",
+  "id": 30072147,
+  "center": {
+    "lat": 30.2329551,
+    "lon": 120.1386832
+  },
+  "tags": {
+    "bicycle": "no",
+    "bridge": "yes",
+    "cycleway": "no",
+    "highway": "pedestrian",
+    "lanes": "1",
+    "lit": "yes",
+    "motor_vehicle": "no",
+    "name": "映波桥",
+    "name:zh": "映波桥"
+  }
+},
+{
+  "type": "way",
+  "id": 30072148,
+  "center": {
+    "lat": 30.2318871,
+    "lon": 120.1392188
+  },
+  "tags": {
+    "bicycle": "no",
+    "cycleway": "no",
+    "highway": "pedestrian",
+    "lanes": "1",
+    "lit": "yes",
+    "motor_vehicle": "no",
+    "name": "苏堤",
+    "name:en": "Sudi",
+    "name:zh": "苏堤",
+    "name:zh-Latn-pinyin": "Sūdī"
+  }
+},
+{
+  "type": "way",
+  "id": 30075393,
+  "center": {
+    "lat": 30.2484720,
+    "lon": 120.1326449
+  },
+  "tags": {
+    "bicycle": "no",
+    "cycleway": "no",
+    "highway": "pedestrian",
+    "lanes": "1",
+    "lit": "yes",
+    "motor_vehicle": "no",
+    "name": "苏堤",
+    "name:en": "Sudi",
+    "name:zh": "苏堤",
+    "name:zh-Latn-pinyin": "Sūdī",
+    "surface": "asphalt"
+  }
+},
+{
+  "type": "way",
+  "id": 30086285,
+  "center": {
+    "lat": 30.2485869,
+    "lon": 120.1396631
+  },
+  "tags": {
+    "building": "yes",
+    "name": "湖心亭",
+    "name:en": "Mid-lake Pavilion"
+  }
+},
+{
+  "type": "way",
+  "id": 62124956,
+  "center": {
+    "lat": 30.2549069,
+    "lon": 120.1379797
+  },
+  "tags": {
+    "highway": "footway",
+    "name": "孤山后山路",
+    "name:en": "Gushan Mountain Road",
+    "name:zh": "孤山后山路",
+    "name:zh-Hans-CN": "孤山后山路",
+    "name:zh-Hant-CN": "弧山後山路"
+  }
+},
+{
+  "type": "way",
+  "id": 229726934,
+  "center": {
+    "lat": 30.2338841,
+    "lon": 120.1450130
+  },
+  "tags": {
+    "alt_name:en": "Six Harmonies Pagoda",
+    "building": "pagoda",
+    "building:levels": "5",
+    "fee": "yes",
+    "height": "71.7",
+    "historic": "tower",
+    "name": "雷峰塔",
+    "name:en": "Leifeng Pagoda",
+    "name:ru": "Пагода Лэйфэн",
+    "opening_hours": "Mo-Su 09:00-17:30",
+    "source:height": "http://www.chinaspree.com/china-travel-guide/china-tours-hangzhou-west-lake-more.html",
+    "tourism": "attraction",
+    "wikidata": "Q1155765",
+    "wikipedia": "zh:雷峰塔"
+  }
+},
+{
+  "type": "way",
+  "id": 565661260,
+  "center": {
+    "lat": 30.2529597,
+    "lon": 120.1394944
+  },
+  "tags": {
+    "cycleway": "lane",
+    "highway": "unclassified",
+    "lanes": "1",
+    "lit": "yes",
+    "name": "孤山路",
+    "name:en": "Gushan Road",
+    "name:zh": "孤山路",
+    "name:zh-Latn-pinyin": "Gūshān Lù",
+    "source": "survey"
+  }
+},
+{
+  "type": "way",
+  "id": 692105784,
+  "center": {
+    "lat": 30.2526830,
+    "lon": 120.1388942
+  },
+  "tags": {
+    "cycleway": "lane",
+    "highway": "unclassified",
+    "lanes": "1",
+    "lit": "yes",
+    "name": "孤山路",
+    "name:en": "Gushan Road",
+    "name:zh": "孤山路",
+    "name:zh-Latn-pinyin": "Gūshān Lù",
+    "source": "survey"
+  }
+},
+{
+  "type": "way",
+  "id": 975869980,
+  "center": {
+    "lat": 30.2531315,
+    "lon": 120.1311554
+  },
+  "tags": {
+    "bicycle": "no",
+    "cycleway": "no",
+    "highway": "pedestrian",
+    "lanes": "1",
+    "lit": "yes",
+    "motor_vehicle": "no",
+    "name": "苏堤",
+    "name:en": "Sudi",
+    "name:zh": "苏堤",
+    "name:zh-Latn-pinyin": "Sūdī"
+  }
+},
+{
+  "type": "way",
+  "id": 975870009,
+  "center": {
+    "lat": 30.2614913,
+    "lon": 120.1467928
+  },
+  "tags": {
+    "name": "断桥荷塘",
+    "natural": "water",
+    "salt": "no",
+    "water": "pond"
+  }
+},
+{
+  "type": "way",
+  "id": 1423000709,
+  "center": {
+    "lat": 30.2534368,
+    "lon": 120.1401235
+  },
+  "tags": {
+    "cycleway": "lane",
+    "highway": "unclassified",
+    "lanes": "1",
+    "lit": "yes",
+    "name": "孤山路",
+    "name:en": "Gushan Road",
+    "name:zh": "孤山路",
+    "name:zh-Latn-pinyin": "Gūshān Lù",
+    "source": "survey"
+  }
+},
+{
+  "type": "way",
+  "id": 1423000710,
+  "center": {
+    "lat": 30.2532730,
+    "lon": 120.1399438
+  },
+  "tags": {
+    "cycleway": "lane",
+    "highway": "unclassified",
+    "lanes": "1",
+    "lit": "yes",
+    "name": "孤山路",
+    "name:en": "Gushan Road",
+    "name:zh": "孤山路",
+    "name:zh-Latn-pinyin": "Gūshān Lù",
+    "source": "survey"
+  }
+},
+{
+  "type": "way",
+  "id": 1466919540,
+  "center": {
+    "lat": 30.2540542,
+    "lon": 120.1339566
+  },
+  "tags": {
+    "layer": "1",
+    "man_made": "bridge",
+    "name": "西泠桥",
+    "name:en": "Xiling Bridge",
+    "name:zh": "西泠桥"
+  }
+},
+{
+  "type": "way",
+  "id": 1466925248,
+  "center": {
+    "lat": 30.2570098,
+    "lon": 120.1436607
+  },
+  "tags": {
+    "layer": "1",
+    "man_made": "bridge",
+    "name": "锦带桥",
+    "name:en": "Jindai Bridge",
+    "name:zh": "锦带桥"
+  }
+},
+{
+  "type": "way",
+  "id": 1466925249,
+  "center": {
+    "lat": 30.2608939,
+    "lon": 120.1470187
+  },
+  "tags": {
+    "layer": "1",
+    "man_made": "bridge",
+    "name": "断桥",
+    "name:en": "Broken Bridge",
+    "name:zh": "断桥"
+  }
+},
+{
+  "type": "relation",
+  "id": 5740510,
+  "center": {
+    "lat": 30.2412168,
+    "lon": 120.1405135
+  },
+  "tags": {
+    "landuse": "forest",
+    "name": "小瀛洲",
+    "place": "island",
+    "type": "multipolygon"
+  }
+}
+
+  ]
+}

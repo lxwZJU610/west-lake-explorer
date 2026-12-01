@@ -1,0 +1,205 @@
+/* ---------------------------------------------------------------------------
+   Environment panel: time of day, weather and view mode (phase four).
+
+   Deliberately compact and anchored bottom-right so it never covers the lake view. The
+   brief asks that the weather panel must not obscure the main landscape, so this is a
+   narrow strip (~250 px) that can also be collapsed to its header.
+   --------------------------------------------------------------------------- */
+
+.env-panel {
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  width: 258px;
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+  background: rgba(18, 24, 32, 0.82);
+  color: #dfe6ee;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 8px 10px 10px;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  backdrop-filter: blur(8px);
+  z-index: 40;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+}
+
+.env-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.env-title {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: #9fb3c8;
+}
+
+.env-collapse {
+  width: 20px;
+  height: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 5px;
+  background: transparent;
+  color: #cfe0ef;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+  padding: 0;
+}
+
+.env-panel.is-collapsed .env-body {
+  display: none;
+}
+
+.env-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 5px 0;
+}
+
+.env-clock-row {
+  justify-content: space-between;
+}
+
+.env-clock {
+  font-variant-numeric: tabular-nums;
+  font-size: 18px;
+  letter-spacing: 0.04em;
+  color: #eaf2fa;
+}
+
+.env-btn {
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #dfe6ee;
+  cursor: pointer;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-family: inherit;
+}
+
+.env-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.env-btn.is-active {
+  background: #2f6f8f;
+  border-color: #4795b8;
+  color: #ffffff;
+}
+
+.env-slider {
+  width: 100%;
+  margin: 2px 0 4px;
+  accent-color: #4795b8;
+}
+
+.env-slider-small {
+  flex: 1;
+  margin: 0;
+}
+
+.env-small {
+  font-size: 10.5px;
+  color: #9fb3c8;
+  white-space: nowrap;
+}
+
+.env-value {
+  min-width: 42px;
+  text-align: right;
+}
+
+.env-section-label {
+  margin: 8px 0 3px;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  color: #7f93a6;
+}
+
+.env-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.env-chip {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #cbd8e4;
+  cursor: pointer;
+  padding: 2px 7px;
+  font-size: 10.5px;
+  font-family: inherit;
+  line-height: 1.5;
+}
+
+.env-chip:hover {
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.env-chip.is-active {
+  background: #2f6f8f;
+  border-color: #4795b8;
+  color: #fff;
+}
+
+/* ---------------------------------------------------------------------------
+   PHONE LAYOUT
+   ---------------------------------------------------------------------------
+   Measured on an iPhone 14 Pro viewport (393x852): the weather panel occupied the
+   entire right half of the screen and the POI list the left half, leaving almost no
+   visible 3D scene. A 200px-wide panel is "small" on a 1440px desktop but covers 51%
+   of a 393px phone.
+
+   On a phone the panel becomes a bottom sheet that starts COLLAPSED — the user taps the
+   header to open it, and it never takes more than 55% of the viewport height.
+   --------------------------------------------------------------------------- */
+@media (max-width: 900px) {
+  .env-panel {
+    right: 8px;
+    left: 8px;
+    bottom: calc(var(--safe-b) + var(--netlify-badge) + 8px);
+    width: auto;
+    max-height: 55vh;
+    font-size: 12px;
+  }
+
+  /* Collapsed by default: only the header row is visible. */
+  .env-panel.is-collapsed .env-body {
+    display: none;
+  }
+
+  .env-body {
+    max-height: calc(55vh - 44px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Roomier tap targets than the desktop grid. */
+  .env-chip {
+    padding: 9px 10px;
+    font-size: 12px;
+  }
+
+  .env-slider {
+    height: 22px;
+  }
+}
+
+/* Walking hint under the view-mode buttons. */
+.env-hint {
+  margin-top: 5px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: #7f93a6;
+  text-align: center;
+}

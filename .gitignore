@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+.npm-cache/
+
+# Build output
+dist/
+
+# Verification output (screenshots, exported GLB, reports)
+artifacts/
+
+# Automation browser profiles — MUST stay out of the repo and out of the
+# dev-server watcher, or Windows file locks cause EBUSY watcher errors.
+.chrome*/
+.chrome-profile*/
+
+# Editor / OS noise
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
+
+# Local env
+.env
+.env.local

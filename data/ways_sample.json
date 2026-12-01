@@ -1,0 +1,139 @@
+{
+  "version": 0.6,
+  "generator": "Overpass API 0.7.62.11 87bfad18",
+  "osm3s": {
+    "timestamp_osm_base": "2026-10-16T08:22:20Z",
+    "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+  },
+  "elements": [
+
+{
+  "type": "way",
+  "id": 206082676,
+  "center": {
+    "lat": 30.2350187,
+    "lon": 120.1420666
+  },
+  "tags": {
+    "natural": "water"
+  }
+},
+{
+  "type": "way",
+  "id": 706908893,
+  "center": {
+    "lat": 30.2616430,
+    "lon": 120.1439174
+  },
+  "tags": {
+    "natural": "water"
+  }
+},
+{
+  "type": "way",
+  "id": 706922809,
+  "center": {
+    "lat": 30.2580500,
+    "lon": 120.1384709
+  },
+  "tags": {
+    "natural": "water"
+  }
+},
+{
+  "type": "way",
+  "id": 718886560,
+  "center": {
+    "lat": 30.2638863,
+    "lon": 120.1505246
+  },
+  "tags": {
+    "natural": "water",
+    "water": "pond"
+  }
+},
+{
+  "type": "way",
+  "id": 975339621,
+  "center": {
+    "lat": 30.2414281,
+    "lon": 120.1316150
+  },
+  "tags": {
+    "natural": "water",
+    "water": "pond"
+  }
+},
+{
+  "type": "way",
+  "id": 975870009,
+  "center": {
+    "lat": 30.2614913,
+    "lon": 120.1467928
+  },
+  "tags": {
+    "name": "断桥荷塘",
+    "natural": "water",
+    "salt": "no",
+    "water": "pond"
+  }
+},
+{
+  "type": "way",
+  "id": 976283053,
+  "center": {
+    "lat": 30.2641783,
+    "lon": 120.1353625
+  },
+  "tags": {
+    "natural": "water"
+  }
+},
+{
+  "type": "way",
+  "id": 979195312,
+  "center": {
+    "lat": 30.2502556,
+    "lon": 120.1551975
+  },
+  "tags": {
+    "natural": "water"
+  }
+},
+{
+  "type": "way",
+  "id": 979207060,
+  "center": {
+    "lat": 30.2454685,
+    "lon": 120.1523834
+  },
+  "tags": {
+    "natural": "water"
+  }
+},
+{
+  "type": "way",
+  "id": 979207061,
+  "center": {
+    "lat": 30.2452739,
+    "lon": 120.1523051
+  },
+  "tags": {
+    "natural": "water"
+  }
+},
+{
+  "type": "way",
+  "id": 1131951387,
+  "center": {
+    "lat": 30.2529378,
+    "lon": 120.1352520
+  },
+  "tags": {
+    "name": "印泉",
+    "natural": "water"
+  }
+}
+
+  ]
+}

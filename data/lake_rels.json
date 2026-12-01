@@ -1,0 +1,329 @@
+{
+  "version": 0.6,
+  "generator": "Overpass API 0.7.62.11 87bfad18",
+  "osm3s": {
+    "timestamp_osm_base": "2026-10-16T08:23:21Z",
+    "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+  },
+  "elements": [
+
+{
+  "type": "relation",
+  "id": 69857,
+  "center": {
+    "lat": 30.2585103,
+    "lon": 120.1172134
+  },
+  "tags": {
+    "natural": "water",
+    "type": "multipolygon"
+  }
+},
+{
+  "type": "relation",
+  "id": 2134798,
+  "center": {
+    "lat": 30.2327323,
+    "lon": 120.1356301
+  },
+  "tags": {
+    "natural": "water",
+    "type": "multipolygon"
+  }
+},
+{
+  "type": "relation",
+  "id": 2162646,
+  "center": {
+    "lat": 30.2300199,
+    "lon": 120.1317203
+  },
+  "tags": {
+    "name": "浴鹄湾",
+    "natural": "water",
+    "type": "multipolygon"
+  }
+},
+{
+  "type": "relation",
+  "id": 2162647,
+  "center": {
+    "lat": 30.2350679,
+    "lon": 120.1308282
+  },
+  "tags": {
+    "natural": "water",
+    "type": "multipolygon"
+  }
+},
+{
+  "type": "relation",
+  "id": 2308774,
+  "center": {
+    "lat": 30.2459787,
+    "lon": 120.1384499
+  },
+  "tags": {
+    "addr:state": "ZJ",
+    "addr:street": "苏堤",
+    "alt_name": "West Lake",
+    "attraction": "tourism",
+    "name": "西湖",
+    "name:de": "Westsee",
+    "name:en": "West Lake",
+    "name:fr": "Lac de l'Ouest",
+    "name:nan": "Se-ô͘",
+    "name:nan-Hans": "西湖",
+    "name:nan-Latn-pehoeji": "Se-ô͘",
+    "name:nan-Latn-tailo": "Se-ôo",
+    "name:sk": "Západné jazero",
+    "name:zh": "西湖",
+    "name:zh-Hans": "西湖",
+    "name:zh-Hant": "西湖",
+    "name:zh-Latn-pinyin": "Xī Hú",
+    "natural": "water",
+    "source": "yahoo",
+    "type": "multipolygon",
+    "water": "lake",
+    "wikidata": "Q502371",
+    "wikipedia": "zh:西湖",
+    "wikipedia:en": "West Lake"
+  }
+},
+{
+  "type": "relation",
+  "id": 4781641,
+  "center": {
+    "lat": 30.2721508,
+    "lon": 120.1899588
+  },
+  "tags": {
+    "name": "华家池",
+    "natural": "water",
+    "type": "multipolygon",
+    "water": "pond",
+    "wikidata": "Q10905674"
+  }
+},
+{
+  "type": "relation",
+  "id": 7338285,
+  "center": {
+    "lat": 30.3099309,
+    "lon": 120.1523284
+  },
+  "tags": {
+    "natural": "water",
+    "type": "multipolygon",
+    "water": "river"
+  }
+},
+{
+  "type": "relation",
+  "id": 8209008,
+  "center": {
+    "lat": 30.2135558,
+    "lon": 120.1469806
+  },
+  "tags": {
+    "natural": "water",
+    "type": "multipolygon",
+    "water": "lake"
+  }
+},
+{
+  "type": "relation",
+  "id": 8227206,
+  "center": {
+    "lat": 30.1896150,
+    "lon": 120.3005754
+  },
+  "tags": {
+    "fishing": "no",
+    "natural": "water",
+    "source": "PGS",
+    "type": "multipolygon",
+    "water": "river"
+  }
+},
+{
+  "type": "relation",
+  "id": 8438913,
+  "center": {
+    "lat": 30.2694444,
+    "lon": 120.1518760
+  },
+  "tags": {
+    "natural": "water",
+    "type": "multipolygon",
+    "water": "river"
+  }
+},
+{
+  "type": "relation",
+  "id": 8932647,
+  "center": {
+    "lat": 30.2852818,
+    "lon": 120.1181354
+  },
+  "tags": {
+    "natural": "water",
+    "type": "multipolygon",
+    "water": "river"
+  }
+},
+{
+  "type": "relation",
+  "id": 8932648,
+  "center": {
+    "lat": 30.2792304,
+    "lon": 120.1101690
+  },
+  "tags": {
+    "natural": "water",
+    "type": "multipolygon",
+    "water": "river"
+  }
+},
+{
+  "type": "relation",
+  "id": 8932833,
+  "center": {
+    "lat": 30.2838657,
+    "lon": 120.1299643
+  },
+  "tags": {
+    "natural": "water",
+    "type": "multipolygon",
+    "water": "river"
+  }
+},
+{
+  "type": "relation",
+  "id": 9010615,
+  "center": {
+    "lat": 30.3110187,
+    "lon": 120.1622149
+  },
+  "tags": {
+    "natural": "water",
+    "type": "multipolygon",
+    "water": "river"
+  }
+},
+{
+  "type": "relation",
+  "id": 9357800,
+  "center": {
+    "lat": 30.3047313,
+    "lon": 120.1133809
+  },
+  "tags": {
+    "natural": "water",
+    "type": "multipolygon",
+    "water": "river"
+  }
+},
+{
+  "type": "relation",
+  "id": 9358045,
+  "center": {
+    "lat": 30.3032312,
+    "lon": 120.1009074
+  },
+  "tags": {
+    "natural": "water",
+    "type": "multipolygon",
+    "water": "river"
+  }
+},
+{
+  "type": "relation",
+  "id": 13119311,
+  "center": {
+    "lat": 30.2483818,
+    "lon": 120.1273830
+  },
+  "tags": {
+    "natural": "water",
+    "type": "multipolygon"
+  }
+},
+{
+  "type": "relation",
+  "id": 13121618,
+  "center": {
+    "lat": 30.2511169,
+    "lon": 120.1287588
+  },
+  "tags": {
+    "natural": "water",
+    "type": "multipolygon"
+  }
+},
+{
+  "type": "relation",
+  "id": 13122932,
+  "center": {
+    "lat": 30.2536948,
+    "lon": 120.1245809
+  },
+  "tags": {
+    "natural": "water",
+    "type": "multipolygon"
+  }
+},
+{
+  "type": "relation",
+  "id": 13163966,
+  "center": {
+    "lat": 30.2484524,
+    "lon": 120.1223307
+  },
+  "tags": {
+    "natural": "water",
+    "type": "multipolygon",
+    "water": "lake"
+  }
+},
+{
+  "type": "relation",
+  "id": 13163968,
+  "center": {
+    "lat": 30.2469525,
+    "lon": 120.1220856
+  },
+  "tags": {
+    "natural": "water",
+    "type": "multipolygon",
+    "water": "lake"
+  }
+},
+{
+  "type": "relation",
+  "id": 13190255,
+  "center": {
+    "lat": 30.2368423,
+    "lon": 120.1200064
+  },
+  "tags": {
+    "natural": "water",
+    "type": "multipolygon",
+    "water": "lake"
+  }
+},
+{
+  "type": "relation",
+  "id": 13794810,
+  "center": {
+    "lat": 30.2544935,
+    "lon": 120.1098183
+  },
+  "tags": {
+    "natural": "water",
+    "type": "multipolygon"
+  }
+}
+
+  ]
+}

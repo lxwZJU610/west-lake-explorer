@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#12100e" />
+    <meta
+      name="description"
+      content="西湖漫游 West Lake Explorer — 基于真实地理数据的杭州西湖三维数字景观：雷峰塔、断桥、苏堤六桥、三潭印月、湖心亭与保俶塔。"
+    />
+    <title>西湖漫游 · West Lake Explorer</title>
+    <script type="module" crossorigin src="./assets/index-9whQnh-g.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/three-BFzD5VWh.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-C5D6XMY5.css">
+  </head>
+
+  <body>
+    <!-- ===================================================================
+         3D viewport
+         =================================================================== -->
+    <div id="app">
+      <canvas id="scene-canvas" aria-label="西湖三维场景" role="img"></canvas>
+
+      <!-- =================================================================
+           HUD overlay — pointer-events:none at the root; interactive children
+           opt back in via .ui-interactive / individual rules.
+           ================================================================= -->
+      <div id="hud">
+        <!-- ---------------------------------------------------------------
+             Title / masthead (top-left)
+             --------------------------------------------------------------- -->
+        <div id="panel-title" class="panel panel-title ui-interactive">
+          <h1 class="title-zh">西湖漫游</h1>
+          <p class="title-en">West Lake Explorer</p>
+          <p class="title-sub">杭州 · 三维数字景观</p>
+        </div>
+
+        <!-- ---------------------------------------------------------------
+             POI list (top-left, beneath the title)
+             --------------------------------------------------------------- -->
+        <section id="panel-pois" class="panel panel-pois ui-interactive" aria-labelledby="poi-list-heading">
+          <header class="panel-head">
+            <h2 id="poi-list-heading">景点导览</h2>
+            <button
+              id="btn-toggle-list"
+              class="btn btn-icon btn-toggle-list"
+              type="button"
+              aria-expanded="true"
+              aria-controls="poi-list"
+              title="收起 / 展开景点列表"
+            >
+              <span class="toggle-mark" aria-hidden="true"></span>
+              <span class="sr-only">收起或展开景点列表</span>
+            </button>
+          </header>
+          <nav id="poi-list" class="poi-list" aria-label="西湖景点列表"></nav>
+        </section>
+
+        <!-- ---------------------------------------------------------------
+             POI detail (bottom-left), hidden until a POI is selected
+             --------------------------------------------------------------- -->
+        <aside
+          id="poi-info"
+          class="panel panel-info ui-interactive"
+          hidden
+          aria-live="polite"
+          aria-labelledby="poi-info-name"
+        >
+          <header class="info-head">
+            <div class="info-titles">
+              <h2 id="poi-info-name" class="info-name"></h2>
+              <p id="poi-info-en" class="info-en"></p>
+            </div>
+            <button id="poi-info-close" class="btn btn-icon btn-close" type="button" title="关闭详情">
+              <span aria-hidden="true">×</span>
+              <span class="sr-only">关闭景点详情</span>
+            </button>
+          </header>
+          <p id="poi-info-tagline" class="info-tagline"></p>
+          <p id="poi-info-desc" class="info-desc"></p>
+          <p id="poi-info-source" class="info-source"></p>
+        </aside>
+
+        <!-- ---------------------------------------------------------------
+             Camera presets (bottom-centre)
+             --------------------------------------------------------------- -->
+        <section id="panel-presets" class="panel panel-presets ui-interactive" aria-label="机位预设">
+          <span class="panel-label">机位</span>
+          <div id="preset-list" class="preset-list"></div>
+        </section>
+
+        <!-- ---------------------------------------------------------------
+             Primary toolbar (top-right)
+             --------------------------------------------------------------- -->
+        <nav id="panel-tools" class="panel panel-tools ui-interactive" aria-label="视图工具">
+          <button id="btn-reset-view" class="btn" type="button" title="返回初始视角">复位视角</button>
+          <button id="btn-daylight" class="btn" type="button" title="切换日间 / 暮色光照">日间</button>
+          <button
+            id="btn-labels"
+            class="btn btn-toggle is-on"
+            type="button"
+            aria-pressed="true"
+            title="显示 / 隐藏景点标注"
+          >
+            标注
+          </button>
+          <button id="btn-help" class="btn" type="button" title="操作说明">说明</button>
+          <button id="btn-export" class="btn" type="button" title="导出 GLB 模型">导出</button>
+          <button id="btn-fullscreen" class="btn" type="button" title="全屏">全屏</button>
+        </nav>
+
+        <!-- ---------------------------------------------------------------
+             Stats readout (bottom-right, small)
+             --------------------------------------------------------------- -->
+        <div id="stats" class="stats ui-interactive" aria-label="性能统计"></div>
+
+        <!-- ---------------------------------------------------------------
+             Attribution (bottom-right)
+             --------------------------------------------------------------- -->
+        <p id="attribution" class="attribution ui-interactive">
+          地理数据 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>
+          · ODbL 1.0
+        </p>
+
+        <!-- ---------------------------------------------------------------
+             Keyboard / mouse help (modal-ish panel, hidden by default)
+             --------------------------------------------------------------- -->
+        <section
+          id="help-panel"
+          class="panel panel-modal ui-interactive"
+          hidden
+          role="dialog"
+          aria-modal="false"
+          aria-labelledby="help-heading"
+        >
+          <header class="modal-head">
+            <h2 id="help-heading">操作说明</h2>
+            <button id="help-close" class="btn btn-icon btn-close" type="button" title="关闭">
+              <span aria-hidden="true">×</span>
+              <span class="sr-only">关闭操作说明</span>
+            </button>
+          </header>
+          <dl class="key-list">
+            <div class="key-row"><dt>左键拖动</dt><dd>环绕旋转视角</dd></div>
+            <div class="key-row"><dt>右键拖动</dt><dd>平移视角</dd></div>
+            <div class="key-row"><dt>滚轮</dt><dd>推近 / 拉远</dd></div>
+            <div class="key-row"><dt>单击地标</dt><dd>查看景点详情</dd></div>
+            <div class="key-row"><dt>数字键 1–9</dt><dd>应用机位预设</dd></div>
+            <div class="key-row"><dt>R</dt><dd>复位视角</dd></div>
+            <div class="key-row"><dt>L</dt><dd>显示 / 隐藏标注</dd></div>
+            <div class="key-row"><dt>N</dt><dd>切换日间 / 暮色</dd></div>
+            <div class="key-row"><dt>F</dt><dd>全屏</dd></div>
+            <div class="key-row"><dt>Shift + M</dt><dd>地理校验图层（湖岸线 / 堤线 / 锚点 / 网格）</dd></div>
+            <div class="key-row"><dt>Esc</dt><dd>关闭面板</dd></div>
+          </dl>
+          <p class="modal-foot">场景为真实地理数据驱动的近似重建，非测绘成果。</p>
+        </section>
+
+        <!-- ---------------------------------------------------------------
+             GLB export menu (hidden by default)
+             --------------------------------------------------------------- -->
+        <section
+          id="export-panel"
+          class="panel panel-modal panel-export ui-interactive"
+          hidden
+          role="dialog"
+          aria-modal="false"
+          aria-labelledby="export-heading"
+        >
+          <header class="modal-head">
+            <h2 id="export-heading">导出模型</h2>
+            <button id="export-close" class="btn btn-icon btn-close" type="button" title="关闭">
+              <span aria-hidden="true">×</span>
+              <span class="sr-only">关闭导出面板</span>
+            </button>
+          </header>
+          <p class="modal-hint">选择单个地标导出为 GLB，或导出当前全部可见场景。</p>
+          <div id="export-list" class="export-list"></div>
+          <footer class="modal-actions">
+            <button id="btn-export-all" class="btn btn-primary" type="button">导出全部场景</button>
+          </footer>
+        </section>
+
+        <!-- ---------------------------------------------------------------
+             Floating POI labels are mounted into this layer by PoiLabels
+             --------------------------------------------------------------- -->
+        <div id="label-layer" class="label-layer" aria-hidden="true"></div>
+
+        <!-- ---------------------------------------------------------------
+             Toast (transient messages)
+             --------------------------------------------------------------- -->
+        <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+      </div>
+
+      <!-- =================================================================
+           Loading overlay
+           ================================================================= -->
+      <div id="loading-screen" class="overlay overlay-loading" role="status" aria-live="polite">
+        <div class="loading-inner">
+          <div class="seal" aria-hidden="true">西</div>
+          <h2 id="loading-text" class="loading-text">正在营造西湖…</h2>
+          <div class="loading-track">
+            <div
+              id="loading-bar"
+              class="loading-bar"
+              role="progressbar"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="0"
+            ></div>
+          </div>
+          <p id="loading-detail" class="loading-detail">准备地形与水面</p>
+        </div>
+      </div>
+
+      <!-- =================================================================
+           Error overlay
+           ================================================================= -->
+      <div id="error-screen" class="overlay overlay-error" role="alertdialog" aria-labelledby="error-heading" hidden>
+        <div class="error-inner">
+          <h2 id="error-heading" class="error-title">场景加载失败</h2>
+          <p id="error-message" class="error-message"></p>
+          <p class="error-hint">
+            请确认浏览器支持 WebGL 2，并尝试刷新页面。
+          </p>
+          <button id="error-retry" class="btn btn-primary" type="button" hidden>重试</button>
+        </div>
+      </div>
+    </div>
+
+  </body>
+</html>
