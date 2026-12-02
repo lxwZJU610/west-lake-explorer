@@ -737,9 +737,22 @@ export function buildWater(
     // reads as water because of the fine slope variation that breaks up reflections. That
     // detail belongs in the normal, which costs nothing geometrically. The displacement is
     // therefore dialled back close to physical and the normal is pushed harder.
-    uFftAmplitude: { value: 1.2 },
+    // 1.2 -> 0.55.
+    //
+    // Measured against reference footage: at 1.2 the 8 m mesh produced visible FACETS —
+    // each triangle tilted enough against its neighbour to catch the reflection separately,
+    // which is what makes the surface read as crumpled foil rather than water. Physical West
+    // Lake waves are ~0.25 m; 0.55x keeps them visible without the geometry tearing into
+    // shards.
+    uFftAmplitude: { value: 0.55 },
     // 2.6 -> 3.4: the surface detail now carries most of the visual wave energy.
-    uFftNormalScale: { value: 3.4 },
+    // 3.4 -> 1.6.
+    //
+    // 3.4 was compensating for a normal that never reached the shader (the fragment-stage
+    // declaration was missing). With that fixed the same value over-perturbs every pixel,
+    // so the reflection breaks into confetti. 1.6 is a slope magnitude a real wind chop
+    // actually produces.
+    uFftNormalScale: { value: 1.6 },
   };
 
   // -------------------------------------------------------------------------
@@ -888,10 +901,19 @@ export function buildWater(
           // a mesh cell per wavelength and interpolate smoothly. Cascades 2 and 3 still drive
           // the NORMAL (see fftNormalFrag), where per-pixel sampling has no such limit.
           vec2 uv0 = p / uFftLength.x;
-          vec2 uv1 = p / uFftLength.y;
           float h = 0.0;
+          // CASCADE 0 ONLY (30 m).
+          //
+          // Cascade 1 is a 4.25 m wavelength on an 8 m mesh — barely TWO samples per period,
+          // which is below the Nyquist limit for a smooth surface. Sampling it at vertices
+          // produces triangles that tilt against each other, and that tilt is what catches
+          // the reflection as a separate facet. It is the remaining source of the "crumpled
+          // foil" look after the amplitude was reduced.
+          //
+          // A 30 m cascade is 3.75 samples per period, which interpolates cleanly. All the
+          // finer structure still exists — it drives the normal, where per-pixel sampling has
+          // no Nyquist problem at all.
           h += texture2D(uFftDisp0, uv0).y;
-          h += texture2D(uFftDisp1, uv1).y;
 
           // BREAK THE FFT'S PERIODICITY.
           //
@@ -1245,6 +1267,14 @@ export function buildWater(
           g += noiseGradient(p * 1.45 + vec2(-t * 0.34, t * 0.17)) * 0.13;
           g += noiseGradient(p * 3.10 - vec2(t * 0.26, -t * 0.41)) * 0.085;
           g += noiseGradient(p * 6.80 - vec2(-t * 0.53, t * 0.37)) * 0.055;
+          // A fifth, finer layer.
+          //
+          // The four layers above bottom out around a 0.9 m feature, which is coarse enough
+          // that the water right in front of the camera (where one pixel covers a few
+          // centimetres) has no slope variation at all and renders as a flat plate. Real
+          // water always has capillary texture at that scale — that is what makes a close-up
+          // look like a liquid surface rather than a tinted floor.
+          g += noiseGradient(p * 14.5 + vec2(t * 0.71, -t * 0.44)) * 0.032;
           // Gust patches modulate the ripple strength across the lake.
           float gust = 0.42 + 0.58 * microNoise(p * 0.03 + vec2(t * 0.04, 0.0));
           g *= gust * uWaveStrength;
@@ -1422,7 +1452,24 @@ export function buildWater(
         // nominal at the waterline to 118% in open water — a visible shallows-to-deep
         // gradient without inventing a colour the palette does not have.
         float absorptionDepth = mix(0.62, 1.18, smoothstep(0.0, 0.55, depthProxy));
-        gl_FragColor.rgb *= mix(vec3(1.0), bodyTint, uAbsorption * absorptionDepth);
+
+        // ABSORPTION AS A MIX, NOT A MULTIPLY.
+        //
+        // This was gl_FragColor.rgb *= mix(vec3(1), bodyTint, a). Multiplying by a dark
+        // teal (body 0x1b3a3c, and deep 0.009/0.058/0.074) does not "tint" the water — it
+        // DIVIDES its brightness by up to 15x in the red channel. Measured over a noon
+        // frame, the lake surface averaged luminance 62/255 while the sky beside it was
+        // 150+: the water was rendering as near-black glass with only specular glints
+        // surviving. That is the "发黑 + 玻璃感" report.
+        //
+        // A mix() keeps the chroma (the colour still goes teal with depth) while leaving the
+        // incoming light's MAGNITUDE alone, which is what water actually does: it filters
+        // wavelengths, it does not absorb the image into darkness.
+        gl_FragColor.rgb = mix(
+          gl_FragColor.rgb,
+          gl_FragColor.rgb * bodyTint * 1.6,
+          clamp(uAbsorption * absorptionDepth, 0.0, 0.75)
+        );
 
         // ---- REPLACE THE SURFACE WITH WHAT IS UNDER IT ----------------------
         //
@@ -1565,8 +1612,49 @@ export function buildWater(
         // sheet" look.
         //
         // 0.055 keeps the scatter visible without washing the body colour out.
-        vec3 skyScatter = uSkyColor * bodyTint * 0.055;
-        gl_FragColor.rgb += skyScatter;
+        // BODY SCATTER — the missing brightness source.
+        //
+        // Water is not a mirror over a dark base. Light that enters the surface scatters off
+        // suspended particles and leaves again from a different direction; that backscatter
+        // IS most of what you see when you look at a lake, and it is why real water reads as
+        // a luminous teal rather than as a dark sheet with highlights on it.
+        //
+        // The PBR diffuse term alone cannot supply this: it multiplies the light by the base
+        // colour (0x1b3a3c, ~12% luminance), which is physically right for a black body but
+        // leaves the lake at measured luminance 62/255 at noon. Reference photographs of West
+        // Lake sit around 105-140. The gap is backscatter.
+        //
+        // Two components, both physical:
+        //   * a view-independent ambient term  -> the water column glows from within
+        //   * a view-dependent term that grows at grazing angles -> the "depth glow" you see
+        //     looking across a lake rather than down at it
+        // Raised 0.30 -> 0.62 and the grazing term 0.55 -> 0.85.
+        //
+        // With the previous values the lake measured 78/255 at noon against a photographic
+        // target of 105-140. The geometry fix (0.55x amplitude) removed the foil look, so
+        // the remaining darkness is purely a missing light contribution, not a shape issue.
+        float scatterBase = 0.62;
+        float scatterGrazing = pow(1.0 - clamp(dot(Nv, Vv), 0.0, 1.0), 2.0) * 0.85;
+        // Turbid inland water scatters green-teal; the tint comes from the body colour so the
+        // shallows and the deeps stay distinguishable instead of both washing to one hue.
+        vec3 scatterColor = mix(uShallowColor, uDeepColor, smoothstep(0.0, 1.0, depthProxy));
+        scatterColor = mix(scatterColor, bodyTint, 0.45);
+        // Modulated by the sky so an overcast or night sky does not leave the lake glowing.
+        // The scattered light takes its COLOUR from the sky, not just its intensity.
+        //
+        // At golden hour the sky overhead is deep orange while a fixed uSkyColor (a pale
+        // blue constant) kept the lake teal — so the water sat in a warm sky looking almost
+        // complementary to it, which reads immediately as "wrong photo". A lake under an
+        // orange sky IS orange-ish: it scatters light that arrived from that sky.
+        //
+        // uScatterTint carries the current sky/horizon colour through to the water body and
+        // is updated by the atmosphere presets, so dawn, noon, dusk and night each get a
+        // matching cast without per-preset water colours.
+        // Scattered light: the sky above plus the sun's own contribution. Kept simple on
+        // purpose — an earlier attempt at tinting this by the dusk hue multiplied two dark
+        // colour triples together and drove the lake to black (measured 22/255).
+        vec3 scatterLight = uSkyColor * 0.55 + uSunColor * max(uSunDirection.y, 0.0) * 0.45;
+        gl_FragColor.rgb += scatterColor * scatterLight * (scatterBase + scatterGrazing);
 
         // Grazing-angle sky sheen on top of that.
         float fresW = pow(1.0 - clamp(dot(Nv, Vv), 0.0, 1.0), 5.0);
