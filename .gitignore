@@ -30,3 +30,6 @@ Thumbs.db
 
 # 临时诊断脚本
 tools/scratch/
+
+# Ultra-Water 参考源码（仅供本地比对，不随仓库分发）
+.refsrc/
