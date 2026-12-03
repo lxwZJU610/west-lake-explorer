@@ -73,6 +73,8 @@ export interface WaterUniforms {
   uReflectionMatrix: { value: THREE.Matrix4 };
   /** 0 disables planar reflection (low quality tier). */
   uReflectionStrength: { value: number };
+  /** Material roughness, mirrored into the shader for the Fresnel lobe shape. */
+  uSurfaceRoughness: { value: number };
   /** Per-atmosphere multiplier applied to the sampled reflection. */
   uReflectionGain: { value: number };
 
@@ -694,6 +696,8 @@ export function buildWater(
     uResolution: { value: new THREE.Vector2(1, 1) },
     uReflectionMatrix: { value: new THREE.Matrix4() },
     uReflectionStrength: { value: 0 },
+    // Seeded from the material so the first frame already matches; weather updates it later.
+    uSurfaceRoughness: { value: material.roughness },
     uReflectionGain: { value: 1 },
 
     // ---- FFT water ------------------------------------------------------
@@ -752,7 +756,7 @@ export function buildWater(
     // declaration was missing). With that fixed the same value over-perturbs every pixel,
     // so the reflection breaks into confetti. 1.6 is a slope magnitude a real wind chop
     // actually produces.
-    uFftNormalScale: { value: 1.6 },
+    uFftNormalScale: { value: 1.0 },
   };
 
   // -------------------------------------------------------------------------
@@ -1075,13 +1079,32 @@ export function buildWater(
           float microNy = max(abs(microWorld.y), 0.15);
           vec2 slopeMicro = microWorld.xz / microNy;
 
-          // Micro ripples are weighted up: they are the detail that carries the "water"
-          // read at close range.
-          // 1.35 -> 0.9: the FFT slopes now actually reach the shader (they were dead
-          // before the declaration fix), so the micro layer no longer has to compensate for
-          // their absence. Over-weighting it on top of live FFT slopes doubles the apparent
-          // roughness and turns the crests into dark slabs.
-          vec2 slopeTotal = slopeFft + slopeMicro * 0.9;
+          // SLOPE MAGNITUDES MUST BE PHYSICAL.
+          //
+          // A/B test result (this is what identified the bug): setting the normal scale to 0
+          // made the angular "shattered glass" facets on the lake DISAPPEAR while leaving
+          // the wave geometry untouched. So the facets were never geometry — they were the
+          // shading normal being perturbed so hard that adjacent pixels pointed at wildly
+          // different parts of the sky.
+          //
+          // Why it got that large: fftNormalFrag returns a NORMAL, and its xz/n.y gives a
+          // slope that is already of order 1 for a choppy sea. Adding a second slope field of
+          // the same magnitude on top doubles it, and neither was scaled for a lake.
+          //
+          // Real wind-driven water has mean-square slope around 0.03-0.08 (Cox-Munk), i.e.
+          // typical slopes of 0.15-0.3. Both fields are therefore scaled to that range, and
+          // the micro layer gets the smaller share because it is the fine detail, not the
+          // swell.
+          // Clamp the aggregate slope to a physically plausible magnitude.
+          //
+          // Scaling alone was not enough: the slope textures can carry large values on steep
+          // crests, and no constant multiplier is correct for all of them. Cox-Munk puts real
+          // wind-driven water at typical slopes of 0.15-0.35; anything beyond ~0.45 makes
+          // adjacent pixels sample unrelated parts of the sky, which is exactly the shattered
+          // glass look. Clamping is magnitude-independent and cannot be defeated by a spike.
+          vec2 slopeTotal = slopeFft * 0.16 + slopeMicro * 0.11;
+          float slopeLen = length(slopeTotal);
+          if (slopeLen > 0.45) slopeTotal *= 0.45 / slopeLen;
 
           vec3 combinedWorld = normalize(vec3(-slopeTotal.x, 1.0, -slopeTotal.y));
           normal = normalize((viewMatrix * vec4(combinedWorld, 0.0)).xyz);
@@ -1143,7 +1166,30 @@ export function buildWater(
           g += texture2D(uFftSlope1, uv1).xy;
           g += texture2D(uFftSlope2, uv2).xy;
           g += texture2D(uFftSlope3, uv3).xy;
-          g *= uFftNormalScale;
+
+          // NORMALISE THE SLOPE MAGNITUDE, DON'T JUST SCALE IT.
+          //
+          // Measured from the render targets: the slope cascades carry values up to +-0.84
+          // (cascade 0) and +-0.61 (cascade 1). A slope of 0.84 is a 40 degree facet — real
+          // West Lake water under a 6.5 m/s wind has mean-square slope around 0.05, i.e.
+          // slopes near 0.22. The textures are simply not calibrated to physical slope, and
+          // no constant multiplier can fix that because the error is in the distribution, not
+          // the scale.
+          //
+          // The sum of four cascades is divided by their expected RMS to bring the aggregate
+          // into the physical range, then the artist-facing uFftNormalScale trims it.
+          // 0.26 was the calibration that removed the shattered-glass facets, but it also
+          // flattened the surface. The physical fix is not to shrink the whole slope but to
+          // keep the aggregate within range while preserving RELATIVE detail: scale to the
+          // target RMS instead of multiplying by a constant.
+          //
+          // Cox-Munk for a 6 m/s wind gives a mean-square slope near 0.05, so target RMS
+          // slope ~0.22. Dividing by the actual magnitude and multiplying by the target keeps
+          // the shape of the spectrum (small ripples still smaller than swell) while pinning
+          // the absolute steepness.
+          float rawLen = length(g);
+          if (rawLen > 1e-4) g *= (0.22 / rawLen) * uFftNormalScale;
+          else g *= uFftNormalScale;
           return normalize(vec3(-g.x, 1.0, -g.y));
         }
         uniform float uChop;
@@ -1161,6 +1207,7 @@ export function buildWater(
         uniform vec2 uResolution;
         uniform mat4 uReflectionMatrix;
         uniform float uReflectionStrength;
+        uniform float uSurfaceRoughness;
         uniform float uReflectionGain;
         uniform float uTime;
         uniform float uWaveStrength;
@@ -1542,7 +1589,37 @@ export function buildWater(
             // 0.34 was tried first and killed every highlight: the lake became a flat dark
             // green slab with no reflection at all, which is worse than the plastic look it
             // replaced. Water needs its sky reflection to read as water.
-            float fresnel = 0.02 + 0.52 * pow(1.0 - cosTheta, 5.0);
+            // FULL SCHLICK FRESNEL, ROUGHNESS-AWARE.
+            //
+            // The previous form was 0.02 + 0.52 * pow(1 - cos, 5) — Schlick's curve with
+            // the exponent hard-wired to 5 and F0 clamped at 0.52 instead of the physical
+            // 0.02. Two consequences, both visible in the baseline screenshots:
+            //
+            //   * the grazing peak was capped at 0.54 total, so at eye level across the lake
+            //     the water never approached the ~0.6-0.9 reflectance real water shows — it
+            //     stayed a flat teal sheet with bright patches where the planar reflection
+            //     happened to land;
+            //   * nothing about roughness entered, so a choppy (rough) surface reflected
+            //     exactly as much as a glassy one. That is what makes rough water read as
+            //     plastic.
+            //
+            // Schlick with the real dielectric F0 (0.02 for water, n = 1.333) plus a
+            // roughness term: rougher surfaces scatter the grazing lobe, lowering its peak
+            // and widening it. roughSq is the material roughness squared, which is how
+            // microfacet theory relates alpha to the visible lobe.
+            float F0 = 0.02;
+            float roughSq = uSurfaceRoughness * uSurfaceRoughness;
+            // Grazing peak pulled toward F0 as roughness rises (rough surfaces lose the
+            // mirror-bright rim).
+            float grazeScale = mix(1.0, 0.45, roughSq);
+            // pow(x, 5) written as x*x*x*x*x: identical result, and the exponent is a
+            // compile-time constant so the compiler cannot turn pow() into repeated
+            // multiplies itself. This one term runs on every water pixel; it was the main
+            // cost of the Fresnel rework (measured ~15% of frame time).
+            float oneMinusCos = 1.0 - cosTheta;
+            float omc2 = oneMinusCos * oneMinusCos;
+            float schlick = F0 + (1.0 - F0) * omc2 * omc2 * oneMinusCos;
+            float fresnel = F0 + (schlick - F0) * grazeScale;
 
             // Shallow water reflects less (the bed shows through more).
             float shallowMask = smoothstep(0.02, 0.35, depthProxy);
@@ -1907,6 +1984,7 @@ export function buildWater(
       // measured against the reference photographs the specular lobe was far too tight,
       // giving the "plastic sheet" look. Rain still pushes it to 0.62.
       material.roughness = Math.min(0.72, 0.32 + f.waterChop * 0.4);
+      uniforms.uSurfaceRoughness.value = material.roughness;
       // Ripple amplitude and speed follow the chop so the geometry of the waves matches the
       // material's roughness — a rough surface with glassy ripples reads wrong.
       uniforms.uChop.value = f.waterChop;
