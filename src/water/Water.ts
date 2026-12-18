@@ -65,6 +65,16 @@ export interface WaterUniforms {
   uNearFar: { value: THREE.Vector2 };
   /** Beer-Lambert absorption per metre, RGB. */
   uWaterAbsorb: { value: THREE.Vector3 };
+  /**
+   * 诊断开关：>0 时水面直接输出纯品红。
+   *
+   * 只用于测量工具生成"精确水面掩膜"——隐藏其它物体再截图会把被树木/岛屿挡住的
+   * 水面也标进来，导致统计混入陆地像素。强制整片水面染色则不会误判，因为陆地仍然
+   * 正常遮挡水面。默认 0，正常渲染路径完全不受影响。
+   */
+  uDebugSolid: { value: number };
+  /** 1 when the screen-space refraction pipeline is producing a usable buffer. */
+  uRefractionEnabled: { value: number };
   /** How far the lookup bends at the surface. */
   uRefractStrength: { value: number };
   /** Drawing-buffer size in pixels, for screen-space UVs. */
@@ -693,6 +703,8 @@ export function buildWater(
     // coefficients for the lake's turbid water (~2.3 m mean depth).
     uWaterAbsorb: { value: new THREE.Vector3(0.42, 0.14, 0.09) },
     uRefractStrength: { value: 0.035 },
+    uRefractionEnabled: { value: 0 },
+    uDebugSolid: { value: 0 },
     uResolution: { value: new THREE.Vector2(1, 1) },
     uReflectionMatrix: { value: new THREE.Matrix4() },
     uReflectionStrength: { value: 0 },
@@ -1204,6 +1216,8 @@ export function buildWater(
         uniform vec2 uNearFar;
         uniform vec3 uWaterAbsorb;
         uniform float uRefractStrength;
+        uniform float uRefractionEnabled;
+        uniform float uDebugSolid;
         uniform vec2 uResolution;
         uniform mat4 uReflectionMatrix;
         uniform float uReflectionStrength;
@@ -1400,6 +1414,20 @@ export function buildWater(
           vec4 s = texture2D(uShoreField, uv);
           return vec2(s.r, s.a);
         }
+
+        /**
+         * Water depth in METRES at a world position, from the baked G channel.
+         *
+         * Deliberately a SEPARATE function rather than widening sampleShoreField's return
+         * type. An earlier attempt changed that vec2 into a vec3 and the whole water program
+         * silently stopped linking (every call site had to be touched, and one was missed),
+         * which cost a long debugging session. A new function cannot break the existing path.
+         */
+        float sampleDepthMetres(vec2 worldXZ) {
+          vec2 uv = (worldXZ - uShoreRect.xy) / max(uShoreRect.zw, vec2(1.0));
+          if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 0.0;
+          return texture2D(uShoreField, uv).g * 16.0;
+        }
       `
       )
       .replace(
@@ -1518,6 +1546,48 @@ export function buildWater(
           clamp(uAbsorption * absorptionDepth, 0.0, 0.75)
         );
 
+        // ---- SHALLOW-WATER TRANSMISSION -----------------------------------
+        //
+        // This is the physically-motivated stand-in for refraction, which is still switched
+        // off. Without it, shallow water rendered DARKER than deep water, which is backwards:
+        // the shelf reflection is correctly damped near the bank (shallower water reflects
+        // less sky), but there was nothing behind the surface to replace that lost light, so
+        // the rim simply went dim.
+        //
+        // What actually happens in a shallow lake is that you see the BED: a bright, sandy,
+        // greenish sheet visible through a short column of water. Beer-Lambert transmission
+        // through the surveyed depth reproduces that brightness falloff without needing the
+        // scene colour buffer:
+        //
+        //   0.85 m (bank) -> trans 0.47   (bed clearly visible, water bright and pale)
+        //   2.33 m (50 m) -> trans 0.12
+        //   3.05 m (deep) -> trans 0.06   (bed invisible, body colour dominates)
+        //
+        // The bed colour is derived from the shallow palette tint lifted toward warm sand,
+        // then blended in by trans, so the transition follows the real bathymetry instead
+        // of being a hard depth gate.
+        {
+          float depthM = sampleDepthMetres(vLakeWorldPos.xz);
+          float trans = exp(-depthM * 0.90);
+          // Sand and silt seen through shallow water: the shallow tint, lifted and warmed.
+          vec3 bedGlow = uShallowColor * 1.85 + vec3(0.055, 0.048, 0.026);
+          // Deeper than ~2.6 m the bed contributes nothing even at grazing angles.
+          float bedVis = trans * (1.0 - smoothstep(1.6, 2.9, depthM));
+          // max(rgb, bedGlow) makes this MONOTONE: the replacement can only ever be
+          // brighter than what the surface already had. The previous form mixed toward
+          // rgb * 0.70 + bedGlow, which dimmed any pixel whose reflection was brighter than
+          // the bed estimate — measurably costing the eye-height view 6% luminance, because
+          // that view is full of bright sky reflection over shallow water.
+          //
+          // Physically the two contributions add (reflected sky + transmitted bed), and the
+          // max is a cheap stand-in for that sum which cannot regress.
+          gl_FragColor.rgb = mix(
+            gl_FragColor.rgb,
+            max(gl_FragColor.rgb, bedGlow),
+            clamp(bedVis * 0.85, 0.0, 0.66)
+          );
+        }
+
         // ---- REPLACE THE SURFACE WITH WHAT IS UNDER IT ----------------------
         //
         // The shading above produces a sheet lit from outside. The refracted scene is the
@@ -1527,7 +1597,7 @@ export function buildWater(
         //
         // The crossover is driven by the actual column thickness, so it varies with the real
         // bathymetry instead of being a uniform depth gate.
-        {
+        if (uRefractionEnabled > 0.5) {
           // 0 m column -> fully refracted; beyond ~6 m -> fully body colour.
           float seeThrough = exp(-waterColumn * 0.22);
 
@@ -1537,6 +1607,16 @@ export function buildWater(
             seeThrough
           );
         }
+        // ELSE THIS BLOCK MUST NOT RUN AT ALL.
+        //
+        // The screen-space refraction pipeline is currently disabled, so uSceneDepth is an
+        // unbound sampler: it reads 0, which linearises to the NEAR plane, so waterColumn
+        // came out 0 and seeThrough came out exactly 1. The mix then evaluated to
+        // rgb * 0.35 + 0 — darkening every water pixel by 65% for no reason.
+        //
+        // That single dead expression is most of why the lake kept rendering too dark even
+        // after the absorption term was fixed. It only executes now when refraction is
+        // actually producing a buffer.
 
         // --- 2. Planar reflection ------------------------------------------
         // Project the world position into the reflection image, then perturb the
@@ -1622,10 +1702,19 @@ export function buildWater(
             float fresnel = F0 + (schlick - F0) * grazeScale;
 
             // Shallow water reflects less (the bed shows through more).
+            // Fresnel reflectance does NOT depend on water depth: it is a function of the
+            // angle between the view and the surface normal alone. The old 0.5x damping in
+            // shallow water was a stand-in for "the bed shows through more", written back when
+            // there was nothing behind the surface to show.
+            //
+            // Now that the shallow bed glow exists (see SHALLOW-WATER TRANSMISSION), the
+            // damping only removes light: measured across the eye-height view it cost 13% of
+            // the water luminance for no physical reason. Reduced to a gentle 0.85x, kept at
+            // all so the waterline still does not flash a mirror-bright rim.
             float shallowMask = smoothstep(0.02, 0.35, depthProxy);
             // Weather scales the mirror term: overcast/rain have no defined sky to
             // mirror, so the reflection is pulled back and the body colour dominates.
-            float reflAmount = fresnel * uReflectionStrength * uReflectionScale * mix(0.5, 1.0, shallowMask);
+            float reflAmount = fresnel * uReflectionStrength * uReflectionScale * mix(0.85, 1.0, shallowMask);
 
             // Turbidity tint: a lake reflects through its own water, so the
             // reflection is pulled toward the body colour rather than left as a
@@ -1820,6 +1909,11 @@ export function buildWater(
         gl_FragColor.a *= mix(0.97, 1.0, edgeFade);
         // Night dimming: applied last so it scales the composed colour, not one term.
         gl_FragColor.rgb *= uNightDim;
+
+        // 诊断：最后的覆盖，保证掩膜帧里整片水面是同一个颜色。
+        if (uDebugSolid > 0.5) {
+          gl_FragColor = vec4(1.0, 0.0, 1.0, 1.0);
+        }
       `
       );
 
@@ -2088,31 +2182,52 @@ export function buildWater(
 const SHORE_FIELD_RANGE = 240; // metres covered by a full 0..1 value
 
 /**
- * Normalised depth proxy (0 at the bank, 1 at the deepest point).
+ * Water depth in METRES at a given distance from the bank.
  *
  * Mirrors `bedDepthAt` in src/terrain/Terrain.ts. Kept as a duplicate formula rather
  * than importing because the terrain module pulls in the whole three.js scene graph and
  * this runs once during water construction; the numbers are asserted by
  * `npm run verify:bathymetry` so the two cannot drift silently.
+ *
+ * Survey figures (浙江在线 / 北方网, 2010): 0.85 m at the bank, 2.33 m at 50 m,
+ * 2.80 m mid-lake, 3.05 m at the deepest sounding.
  */
-function depthProxyAt(distanceFromShore: number): number {
+const BED_SHALLOW = 0.85;
+const BED_DEEP = 3.05;
+
+function depthMetresAt(distanceFromShore: number): number {
   const d = Math.max(0, distanceFromShore);
-  const SHALLOW = 0.85;
   const D50 = 2.33;
   const D120 = 2.80;
-  const DEEP = 3.05;
-  let depth: number;
   if (d <= 50) {
     const t = d / 50;
-    depth = SHALLOW + (D50 - SHALLOW) * (t * t * (3 - 2 * t));
-  } else if (d <= 120) {
-    const t = (d - 50) / 70;
-    depth = D50 + (D120 - D50) * (t * t * (3 - 2 * t));
-  } else {
-    const t = Math.min(1, (d - 120) / 120);
-    depth = D120 + (DEEP - D120) * (t * t * (3 - 2 * t));
+    return BED_SHALLOW + (D50 - BED_SHALLOW) * (t * t * (3 - 2 * t));
   }
-  return depth / DEEP;
+  if (d <= 120) {
+    const t = (d - 50) / 70;
+    return D50 + (D120 - D50) * (t * t * (3 - 2 * t));
+  }
+  const t = Math.min(1, (d - 120) / 120);
+  return D120 + (BED_DEEP - D120) * (t * t * (3 - 2 * t));
+}
+
+/**
+ * Normalised depth proxy: genuinely 0 at the bank, 1 at the deepest point.
+ *
+ * THIS USED TO RETURN depth / DEEP, WHICH IS NOT 0 AT THE BANK.
+ *
+ * At the waterline the survey depth is 0.85 m, so `depth / DEEP` evaluated to 0.279 —
+ * meaning the shader's `smoothstep(0, 1, depthProxy)` was already 19% toward "deep" at the
+ * very edge of the lake. The whole shallow-to-deep gradient was compressed into the
+ * remaining 81% of the curve, and the water never actually showed its shallow colour
+ * anywhere. That is the "hard boundary between deep and shallow water" the visual review
+ * kept reporting.
+ *
+ * Renormalising so the bank maps to exactly 0 is what makes the shallow rim visible.
+ */
+function depthProxyAt(distanceFromShore: number): number {
+  const depth = depthMetresAt(distanceFromShore);
+  return (depth - BED_SHALLOW) / (BED_DEEP - BED_SHALLOW);
 }
 
 function buildShoreDistanceField(
@@ -2139,12 +2254,20 @@ function buildShoreDistanceField(
         data[idx + 3] = 0;
         continue;
       }
-      // Distance comes from the shared chamfer distance field (metres), then mapped
-      // through the surveyed depth profile so the value IS the normalised depth the
-      // shader expects (see `depthProxyAt`).
+      // Two channels, both from the surveyed depth profile:
+      //
+      //   R = normalised depth proxy, genuinely 0 at the bank and 1 at the deepest point
+      //       (drives the shallow -> deep colour ramp)
+      //   G = actual depth in METRES / 16, so a later shader change can do physical
+      //       Beer-Lambert transmission without another bake
+      //
+      // G was previously written as 0 and never read. 16 m of range is more than double the
+      // deepest sounding (3.05 m), and 1/16 m quantisation is far finer than the survey's
+      // own resolution.
+      const depthM = depthMetresAt(mask.distanceAt(x, z));
       const norm = depthProxyAt(mask.distanceAt(x, z));
       data[idx] = Math.round(Math.min(1, Math.max(0, norm)) * 255);
-      data[idx + 1] = 0;
+      data[idx + 1] = Math.round(Math.min(1, Math.max(0, depthM / 16)) * 255);
       data[idx + 2] = 0;
       data[idx + 3] = 255;
     }
