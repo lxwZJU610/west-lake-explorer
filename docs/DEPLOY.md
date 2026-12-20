@@ -20,7 +20,7 @@
 ### 方式 A：Netlify 自动构建（推荐）
 
 ```bash
-cd C:\Users\jyliu\Deepseek\west-lake-explorer
+cd west-lake-explorer
 
 git add -A
 git commit -m "改了什么"

@@ -48,7 +48,7 @@ gh auth login
 在项目根目录执行：
 
 ```bash
-cd /c/Users/jyliu/Deepseek/west-lake-explorer
+cd west-lake-explorer
 bash tools/deploy-gh-pages.sh
 ```
 
@@ -78,7 +78,7 @@ bash tools/deploy-gh-pages.sh
 ### 2. 推送源码
 
 ```bash
-cd /c/Users/jyliu/Deepseek/west-lake-explorer
+cd west-lake-explorer
 
 git init
 git add .
