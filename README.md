@@ -6,6 +6,8 @@
 > **一句话说明**：这是一个可运行、可交互、可继续扩展的 Web 3D 项目，
 > 不是效果图，也不是代码片段。所有地理布局坐标可追溯。
 
+![西湖漫游场景截图](docs/images/hero.jpg)
+
 ### ▶ [在线体验（Netlify 主站）](https://west-lake-explorer.netlify.app) · [备用站（GitHub Pages）](https://lxwzju610.github.io/west-lake-explorer/)
 
 无需安装，浏览器打开即可漫游。建议使用支持 WebGL 2 的现代浏览器；

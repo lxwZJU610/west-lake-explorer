@@ -102,7 +102,7 @@ function fbm(x: number, y: number, octaves: number, seed: number): number {
  * ridges, real valleys, real relative heights — rather than a row of smooth
  * cones.
  *
- * The DEM is pre-fetched by `data/fetch-dem.cjs` into `src/data/dem_xihu.json`
+ * The DEM is pre-fetched by `data/fetch-dem.cjs` into `data/dem_xihu.json`
  * and validated by `tools/verify-dem.mjs` (18 assertions, including lake
  * flatness and known summit heights).
  *

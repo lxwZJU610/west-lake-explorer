@@ -23,7 +23,7 @@
  * converted to "metres above the lake surface" by subtracting the measured lake
  * datum.
  */
-import demData from "../data/dem_xihu.json";
+import demData from "../../data/dem_xihu.json";
 import { toLocal } from "./geo";
 
 /** Shape of the baked DEM file. */

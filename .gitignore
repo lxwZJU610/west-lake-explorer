@@ -4,6 +4,7 @@ node_modules/
 
 # Build output
 dist/
+dist-veg/
 
 # Verification output (screenshots, exported GLB, reports)
 artifacts/
