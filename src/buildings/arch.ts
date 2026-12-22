@@ -534,27 +534,19 @@ export function railingGeometry(
   radius: number,
   sides: number,
   height: number,
-  opts: { postSpacing?: number; bottomRail?: boolean; offset?: number } = {}
+  opts: {
+    postSpacing?: number;
+    bottomRail?: boolean;
+    offset?: number;
+    opening?: { side: number; width: number };
+  } = {}
 ): THREE.BufferGeometry {
   const posts = opts.postSpacing ?? 1.5;
   const offset = opts.offset ?? Math.PI / 8;
   const geos: THREE.BufferGeometry[] = [];
 
-  for (let s = 0; s < sides; s++) {
-    const a0 = offset + (s / sides) * TAU;
-    const a1 = offset + ((s + 1) / sides) * TAU;
-    const p0 = new THREE.Vector3(Math.cos(a0) * radius, 0, Math.sin(a0) * radius);
-    const p1 = new THREE.Vector3(Math.cos(a1) * radius, 0, Math.sin(a1) * radius);
+  function addSpan(p0: THREE.Vector3, p1: THREE.Vector3): void {
     const segLen = p0.distanceTo(p1);
-
-    // Rails are placed along the CHORD between adjacent ring vertices, so their
-    // ends meet the posts exactly and they cannot poke through the wall of the
-    // storey above (which is what happened when a caller passed a smaller radius:
-    // the chord was then shorter than the segment between the same two angles,
-    // leaving gaps at the posts and overshoot at mid-span).
-    //
-    // `placeAlongSegment` orients the box along the chord, so `segLen` must be the
-    // chord length — that is consistent by construction here.
     const railW = segLen * 0.995;
     // Top hand rail.
     const topGeo = new THREE.BoxGeometry(railW, height * 0.1, 0.09);
@@ -576,6 +568,22 @@ export function railingGeometry(
       const g = new THREE.BoxGeometry(0.09, height, 0.09);
       g.translate(px, height / 2, pz);
       geos.push(g);
+    }
+  }
+
+  for (let s = 0; s < sides; s++) {
+    const a0 = offset + (s / sides) * TAU;
+    const a1 = offset + ((s + 1) / sides) * TAU;
+    const p0 = new THREE.Vector3(Math.cos(a0) * radius, 0, Math.sin(a0) * radius);
+    const p1 = new THREE.Vector3(Math.cos(a1) * radius, 0, Math.sin(a1) * radius);
+    if (opts.opening?.side !== s) {
+      addSpan(p0, p1);
+      continue;
+    }
+    const fraction = (1 - opts.opening.width / p0.distanceTo(p1)) / 2;
+    if (fraction > 0) {
+      addSpan(p0, p0.clone().lerp(p1, fraction));
+      addSpan(p1.clone().lerp(p0, fraction), p1);
     }
   }
   const merged = mergeAll(geos);

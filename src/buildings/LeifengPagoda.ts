@@ -42,7 +42,6 @@ import {
   dougongBandGeometry,
   makeMesh,
   mergeAll,
-  octagonPoint,
   plinthBandGeometry,
   polygonalWallGeometry,
   railingGeometry,
@@ -124,7 +123,7 @@ export interface LeifengResult {
 
 export function buildLeifengPagoda(
   mats: MaterialLibrary,
-  terrain: { heightAt: (x: number, z: number) => number }
+  terrain: { heightAt: (x: number, z: number) => number; group?: THREE.Group }
 ): LeifengResult {
   const root = new THREE.Group();
   root.name = "leifeng-pagoda";
@@ -248,39 +247,62 @@ export function buildLeifengPagoda(
     cap.translate(0, TERRACE_HEIGHT + capH / 2, 0);
     bucket.add(pavingMat, cap);
   }
-  // 栏杆 around the terrace edge — a stone balustrade is the strongest scale cue
-  // on the whole building at 30-80 m, and its absence was why the terrace looked
-  // like an empty plate.
-  {
-    const rail = railingGeometry(terraceRadius - 0.75, 8, 1.05, { postSpacing: 1.5 });
-    rail.translate(0, TERRACE_HEIGHT, 0);
-    bucket.add(stoneMat, rail);
-  }
+  // The north face of the octagon is centred on -Z. Seat the stair
+  // on the sampled slope and leave an opening in the matching rail span.
+  const stairWidth = 7.6;
+  const rail = railingGeometry(terraceRadius - 0.75, 8, 1.05, {
+    postSpacing: 1.5,
+    opening: { side: 5, width: stairWidth + 0.5 },
+  });
+  bucket.add(stoneMat, rail.translate(0, TERRACE_HEIGHT, 0));
 
-  // 石阶 approach stair on the lake-facing (north) side.
-  {
-    const [sx, sz] = octagonPoint(terraceRadius + 4.2, 5, Math.PI / 8);
-    const stepCount = 8;
-    const stepH = TERRACE_HEIGHT / stepCount;
-    const stepD = 0.95;
-    for (let i = 0; i < stepCount; i++) {
-      const g = new THREE.BoxGeometry(7.6, stepH, stepD);
-      // Stack upward and outward from the terrace edge.
-      g.translate(sx * 0.86, stepH * (i + 0.5), sz * 0.86 + (stepCount - i) * stepD * 0.92);
-      bucket.add(stoneMat, g);
-    }
-    // Flanking 望柱 / cheek walls either side of the stair.
+  const landing = (terraceRadius - 0.82) * Math.cos(Math.PI / 8);
+  const run = 9.6;
+  // The rendered triangles can differ from the source DEM by metres.
+  const footZ = center[1] - landing - run;
+  const basin = terrain.group?.getObjectByName("basin");
+  const ray = new THREE.Raycaster(new THREE.Vector3(center[0], groundY + 50, footZ), new THREE.Vector3(0, -1, 0));
+  const grade = basin ? ray.intersectObject(basin, false)[0]?.point.y : undefined;
+  const bottom = (grade ?? terrain.heightAt(center[0], footZ)) - groundY - 0.08;
+  const rise = TERRACE_HEIGHT - bottom;
+  const steps = Math.max(12, Math.ceil(rise / 0.17));
+  const tread = run / steps;
+  const stairBase = Math.min(bottom, groundMin - groundY) - 0.4;
+  // A recessed foundation closes the gap below the downhill edge.
+  const foundation = new THREE.CylinderGeometry(terraceRadius - 0.2, terraceRadius, -stairBase, 8);
+  foundation.rotateY(Math.PI / 8);
+  bucket.add(brickMat, foundation.translate(0, stairBase / 2, 0));
+  for (let i = 0; i < steps; i++) {
+    const z = -landing - run + (i + 0.5) * tread;
+    const top = bottom + rise * (i + 1) / steps;
+    const step = new THREE.BoxGeometry(stairWidth, top - stairBase, tread);
+    bucket.add(stoneMat, step.translate(0, (top + stairBase) / 2, z));
     for (const side of [-1, 1]) {
-      const g = new THREE.BoxGeometry(0.55, TERRACE_HEIGHT + 0.9, 8.6);
-      g.translate(sx * 0.86 + side * 4.05, (TERRACE_HEIGHT + 0.9) / 2, sz * 0.86 + 4.2);
-      bucket.add(stoneMat, g);
+      const x = side * (stairWidth / 2 + 0.22);
+      const cheek = new THREE.BoxGeometry(0.44, top + 0.26 - stairBase, tread);
+      bucket.add(brickMat, cheek.translate(x, (top + 0.26 + stairBase) / 2, z));
+      if (i % 5 === 0 || i === steps - 1) {
+        const post = new THREE.BoxGeometry(0.36, 0.84, 0.36);
+        bucket.add(stoneMat, post.translate(x, top + 0.68, z));
+        const cap = new THREE.CylinderGeometry(0.14, 0.3, 0.2, 8);
+        bucket.add(stoneMat, cap.translate(x, top + 1.2, z));
+      }
     }
   }
 
-  // -------------------------------------------------------------------------
   // 2. 须弥座 body plinth
   // -------------------------------------------------------------------------
-  bucket.add(brickMat, plinthBandGeometry(13.4, 8, PLINTH_HEIGHT, Math.PI / 8));
+  const plinth = plinthBandGeometry(13.4, 8, PLINTH_HEIGHT, Math.PI / 8);
+  bucket.add(brickMat, plinth.translate(0, TERRACE_HEIGHT, 0));
+
+  // A second flight links the stone landing to the first-storey doorway.
+  const innerSteps = 12;
+  const innerTread = 0.35;
+  for (let i = 0; i < innerSteps; i++) {
+    const stepH = PLINTH_HEIGHT * (i + 1) / innerSteps;
+    const step = new THREE.BoxGeometry(5.4, stepH, innerTread);
+    bucket.add(stoneMat, step.translate(0, TERRACE_HEIGHT + stepH / 2, -16.4 + (i + 0.5) * innerTread));
+  }
 
   // -------------------------------------------------------------------------
   // 3. The five storeys
@@ -315,6 +337,25 @@ export function buildLeifengPagoda(
           .translate(x, y + spec.bodyH * 0.5 + dy, faceRadius + depth / 2 - 0.01)
           .rotateY(angle);
 
+      if (s === 0 && f === 4) {
+        const doorHeight = 4.65;
+        const mid = (doorHeight - spec.bodyH) / 2;
+        bucket.add(darkTimberMat, frame(w, doorHeight, 0.12, 0, mid));
+        bucket.add(bronzeMat, frame(0.055, doorHeight, 0.18, 0, mid));
+        for (const side of [-1, 1]) {
+          bucket.add(lacquerMat, frame(w / 2 - 0.06, doorHeight - 0.12, 0.16, side * w / 4, mid));
+          bucket.add(timberMat, frame(0.25, doorHeight, 0.32, side * (w + 0.25) / 2, mid));
+          for (let row = 0; row < 5; row++) {
+            for (let col = 0; col < 3; col++) {
+              const stud = new THREE.SphereGeometry(0.068, 8, 6);
+              stud.translate(side * (0.32 + col * 0.82), y + 0.55 + row * 0.88, faceRadius + 0.16);
+              bucket.add(bronzeMat, stud.rotateY(angle));
+            }
+          }
+        }
+        bucket.add(lacquerMat, frame(w + 1, 0.34, 0.48, 0, mid + doorHeight / 2 + 0.17));
+        continue;
+      }
       bucket.add(darkTimberMat, frame(w, h, 0.06, 0, 0));
       for (const side of [-1, 1]) {
         bucket.add(lacquerMat, frame(0.19, h, 0.23, side * (w + 0.19) / 2, 0));

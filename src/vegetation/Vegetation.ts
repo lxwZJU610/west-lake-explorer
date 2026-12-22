@@ -334,6 +334,7 @@ interface AddOptions {
    * the raised deck rather than the terrain under it.
    */
   baseHeight?: number;
+  surface?: "verge" | "sampledVerge";
 }
 
 // ---------------------------------------------------------------------------
@@ -383,6 +384,18 @@ export async function buildVegetation(
     { x: ANCHORS.baochuta.x, z: ANCHORS.baochuta.z, r: 320, mix: "pine" },
     { x: ANCHORS.duanqiao.x, z: ANCHORS.duanqiao.z, r: 220, mix: "willow" },
   ];
+  // Check raised planting strips against their actual triangles. The lake
+  // mask and the DEM describe the ground underneath each embankment.
+  const verges = CAUSEWAY_DECKS.map(deck =>
+    terrain.group.getObjectByName(`causeway-${deck.key}-verge`)
+  ).filter((strip): strip is THREE.Mesh => strip instanceof THREE.Mesh);
+  const vergeRay = new THREE.Raycaster();
+  vergeRay.ray.direction.set(0, -1, 0);
+  function vergeHeight(x: number, z: number): number | undefined {
+    vergeRay.ray.origin.set(x, 20, z);
+    return vergeRay.intersectObjects(verges, false)[0]?.point.y;
+  }
+
   const rngCauseway = makeRng(seedBase + 1);
   const rngIsland = makeRng(seedBase + 2);
   const rngShore = makeRng(seedBase + 3);
@@ -414,8 +427,7 @@ export async function buildVegetation(
    * The ONLY way a plant instance enters the scene.
    *
    * @param waterClearance required distance from the waterline, metres
-   * @param onCauseway     the point is KNOWN to stand on a raised deck, so the
-   *                       water test is skipped and `baseHeight` is required
+   * @param useSampledHeight Use a height supplied by the placement pass or verge mesh.
    */
   function addInstance(
     slot: SpeciesSlot,
@@ -425,12 +437,21 @@ export async function buildVegetation(
     opts: AddOptions,
     yOffset = 0,
     waterClearance = 3,
-    onCauseway = false
+    useSampledHeight = false
   ): boolean {
     if (slot.matrices.length >= cap) return false;
 
+    // Distance to the bank alone cannot distinguish the two sides of it.
+    if (!opts.surface && fastInside(x, z) && terrain.isWaterAt(x, z)) {
+      rejected.water++;
+      return false;
+    }
     let groundY: number;
-    if (onCauseway) {
+    if (opts.surface === "verge") {
+      const surface = vergeHeight(x, z);
+      if (surface === undefined) return false;
+      groundY = surface;
+    } else if (useSampledHeight) {
       if (opts.baseHeight === undefined) return false;
       groundY = opts.baseHeight;
     } else {
@@ -469,7 +490,7 @@ export async function buildVegetation(
         return false;
       }
     }
-    if (onCauseway && !outsideBuildings(x, z)) {
+    if (useSampledHeight && !outsideBuildings(x, z)) {
       rejected.building++;
       return false;
     }
@@ -987,13 +1008,17 @@ export async function buildVegetation(
     const grassGeo = buildGrassTuft(seedBase + 31);
     ownGeometry(grassGeo.canopy);
     ownGeometry(grassGeo.far);
-    const grassMat = canopyMaterial("grass", LEAF_COLOUR.grass, { amplitude: 1.4, height: grassGeo.height });
+    // Blades already have a tapered silhouette. A leaf opacity mask would
+    // cut holes through them and make the verge flicker when walking.
+    const grassMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    if (swayEnabled) inst.registerSwayMaterial(grassMat, { amplitude: 0.45, height: grassGeo.height });
+    else inst.ownMaterial(grassMat);
     addMesh("草丛-near", grassGeo.canopy, grassMat, grassSlot, {
       fadeNear: 0,
       fadeFar: 90,
       castShadow: false,
       receiveShadow: true,
-    }, { sway: swayEnabled ? 1.4 : 0, height: grassGeo.height, castsShadow: false });
+    }, { sway: swayEnabled ? 0.45 : 0, height: grassGeo.height, castsShadow: false });
   }
 
   // Lotus: always visible, sits on the water surface.
@@ -1189,55 +1214,13 @@ export async function buildVegetation(
                 // that reads as artificial. Each side now gets its own shift.
                 const sideJitter = (rngCauseway() - 0.5) * spacing * 0.9;
                 const along = px + ux * sideJitter;
-                let across = clamp(
+                const across = clamp(
                   sign * frac * half + (rngCauseway() - 0.5) * 2.2,
                   -keepInside,
                   keepInside
                 );
-                let x = along + nx * across;
-                let z = pz + nz * across;
-
-                // FINAL SAFETY: pull the trunk back until it is provably over the
-                // deck, not over water.
-                //
-                // The arithmetic clamp above keeps the offset inside `deckHalf`,
-                // but the water mesh is clipped around the causeway's OSM LAND
-                // footprint, which is NARROWER than the modelled deck in places.
-                // Measured: 416 of 4,211 causeway trees ended up with their base
-                // at deck height while standing over open water — visible from the
-                // deck as a row of trunks growing straight out of the lake.
-                //
-                // Stepping inward until the terrain under the trunk is at/above
-                // the deck is a direct check on the real condition, so it cannot
-                // drift out of sync with the water mesh the way a constant can.
-                {
-                  const step = 0.8;
-                  const dirX = across >= 0 ? -nx : nx;
-                  const dirZ = across >= 0 ? -nz : nz;
-                  let guard = 0;
-                  // NOTE: `fastInside` tests the LAKE polygon, and a causeway's
-                  // own footprint is land in that polygon — so this check only
-                  // fires on the genuinely-in-water cases (where the water mesh
-                  // extends under the causeway and the trunk fell outside it).
-                  // Test BOTH: the lake polygon (covers the outside-footprint case)
-                  // and the terrain height (covers the case where the water mesh
-                  // extends under the causeway but the trunk cleared the deck).
-                  // Only the lake-polygon test is meaningful here: `heightAt`
-                  // returns the LAKE BED under a causeway (the embankment is not
-                  // part of the terrain grid), so using it classified every
-                  // causeway tree as "in water" and made things worse.
-                  while (guard < 24 && Math.abs(across) > 1.2 && fastInside(x, z)) {
-                    x += dirX * step;
-                    z += dirZ * step;
-                    guard++;
-                  }
-                  // If we had to move, recompute the effective offset so the
-                  // water-side ranking (willow vs peach, lean direction) stays
-                  // consistent with where the trunk actually ended up.
-                  if (guard > 0) {
-                    across = (x - along) * nx + (z - pz) * nz;
-                  }
-                }
+                const x = along + nx * across;
+                const z = pz + uz * sideJitter + nz * across;
 
                 const waterSide = Math.abs(across) > half * 0.7;
 
@@ -1261,7 +1244,7 @@ export async function buildVegetation(
                       lean,
                       leanX: nx * leanSign,
                       leanZ: nz * leanSign,
-                      baseHeight: deck.height,
+                      surface: "verge",
                     },
                     0,
                     3,
@@ -1282,7 +1265,7 @@ export async function buildVegetation(
                       lean: 0.005 + rngCauseway() * 0.02,
                       leanX: nx * leanSign,
                       leanZ: nz * leanSign,
-                      baseHeight: deck.height,
+                      surface: "verge",
                     },
                     0,
                     3,
@@ -1305,7 +1288,7 @@ export async function buildVegetation(
                   tint: tintFor(rngCauseway, 0.88, 1.16),
                   scale: 0.6 + rngCauseway() * 0.5,
                   yaw: rngCauseway() * Math.PI * 2,
-                  baseHeight: deck.height,
+                  surface: "verge",
                 },
                 -0.05,
                 3,
@@ -1796,8 +1779,11 @@ export async function buildVegetation(
     for (let sliceStart = 0; sliceStart < attempts; sliceStart += SLICE) {
       const sliceEnd = Math.min(attempts, sliceStart + SLICE);
       for (let i = sliceStart; i < sliceEnd; i++) {
-        const x = centre.centerX + (rngHill() - 0.5) * span;
-        const z = centre.centerZ + (rngHill() - 0.5) * span;
+        // Spend most of the fixed tree budget on the hills visible across
+        // the lake. Keep some samples for the outer ridgeline.
+        const sampleSpan = i % 4 === 0 ? span : 6600 * spread;
+        const x = centre.centerX + (rngHill() - 0.5) * sampleSpan;
+        const z = centre.centerZ + (rngHill() - 0.5) * sampleSpan;
         const dCentre = Math.hypot(x - centre.centerX, z - centre.centerZ);
         if (dCentre < inner) continue;
         if (
@@ -1975,25 +1961,6 @@ export async function buildVegetation(
   // -------------------------------------------------------------------------
   async function plantGroundCover(): Promise<void> {
     const ring = LAKE_SHORELINE_RING();
-    // PHASE SIX: the cap went from 2200 to 14000 and the placement changed from "a 3-58 m
-    // band along the shore" to "scatter across the whole walkable land".
-    //
-    // Standing on the bank previously showed a bare green plane: the ground-cover clumps only
-    // existed in a narrow strip by the water, so everything inland was empty texture. Grass
-    // tufts are what make a lawn read as ground rather than as a painted sheet, and they are
-    // the cheapest possible way to add it (instanced, a few triangles each).
-    // 14,000 — a hard ceiling imposed by LOAD TIME, not by visual density.
-    // At 40,000 the ground-cover pass alone took 35 s (every tuft re-samples the 1,313-point
-    // shoreline), pushing the cold start to 77 s and tripping the 60 s watchdog. 14,000 keeps
-    // the coastal band visibly turfed while cutting that pass to a few seconds.
-    // ATTEMPT BUDGET, NOT A SPIN.
-    //
-    // This loop used to run up to 140,000 iterations to fill 14,000 slots — a 10% hit rate,
-    // so 126,000 samples were thrown away, each paying a shoreline sample plus an
-    // isNearWater test. The rejection reasons are now known and mostly cheap, so the
-    // attempt budget is set to 3.2x the target rather than 10x; if it does not fill
-    // completely the lawn is marginally thinner, which is invisible, and the build is
-    // seconds faster. The cap is still a hard ceiling on the result.
     const cap = 14000;
     const attemptBudget = Math.floor(cap * 6.5);
     for (let i = 0; i < attemptBudget && slotFor("groundCover", 0).matrices.length < cap; i++) {
@@ -2004,13 +1971,6 @@ export async function buildVegetation(
       // an unresponsive page and some embedders reload it. Yielding every 2048 attempts
       // costs nothing measurable and bounds the longest uninterrupted CPU slice.
       if ((i & 2047) === 0) await shouldYield();
-      // ALL tufts go within 26 m of the waterline.
-      //
-      // Spreading 40,000 tufts over 15 km^2 of land gives ~1 tuft per 375 m^2 — a 19 m gap,
-      // which is invisible at any distance. Concentrating them in the 26 m coastal band
-      // where a visitor actually walks raises the local density by two orders of magnitude,
-      // which is what makes the ground read as grass rather than as paint. The open
-      // interior is left to the procedural blade shader, which has no density limit.
       const s = sampleShoreline(ring, rngGround, 1.5 + rngGround() * 26);
       if (isNearWater(s.x, s.z, 4)) continue;
       const h = ground.heightAt(s.x, s.z);
@@ -2034,6 +1994,41 @@ export async function buildVegetation(
         4,
         true
       );
+    }
+
+    // Sample the rendered strips, including their variable widths and bridge gaps.
+    const grass = slotFor("groundCover", 0);
+    const triangle = new THREE.Triangle();
+    const point = new THREE.Vector3();
+    const normal = new THREE.Vector3();
+    for (const strip of verges) {
+      const { index, attributes } = strip.geometry;
+      if (!index) continue;
+      for (let i = 0; i < index.count; i += 3) {
+        triangle.a.fromBufferAttribute(attributes.position, index.getX(i));
+        triangle.b.fromBufferAttribute(attributes.position, index.getX(i + 1));
+        triangle.c.fromBufferAttribute(attributes.position, index.getX(i + 2));
+        if (triangle.getNormal(normal).y <= 0) continue;
+        const count = Math.floor(triangle.getArea() * 0.24 + rngGround());
+        for (let j = 0; j < count; j++) {
+          const u = Math.sqrt(rngGround());
+          const v = rngGround();
+          point.copy(triangle.a).multiplyScalar(1 - u)
+            .addScaledVector(triangle.b, u * (1 - v))
+            .addScaledVector(triangle.c, u * v);
+          const patch = fbm2(point.x / 6, point.z / 6, 2, seedBase + 89);
+          const height = 0.16 + 0.42 * patch;
+          addInstance(grass, Infinity, point.x, point.z, {
+            surface: "sampledVerge",
+            baseHeight: point.y,
+            scale: 0.45 + rngGround() * 0.48,
+            scaleY: height * (0.7 + 0.6 * rngGround()),
+            yaw: rngGround() * Math.PI * 2,
+            tint: tintFor(rngGround, 0.62, 1.03),
+          }, -0.015, 0, true);
+        }
+        if (i % 192 === 0) await shouldYield();
+      }
     }
   }
 
@@ -2119,13 +2114,15 @@ export async function buildVegetation(
       for (let mi = 0; mi < slots[key].matrices.length; mi += stride) {
         const m = slots[key].matrices[mi];
         pos.setFromMatrixPosition(m);
-        if (fastInside(pos.x, pos.z)) {
-          // Causeway rows legitimately stand over the lake on a raised deck.
-          if (!nearCauseway(pos.x, pos.z, 1)) result.water++;
+        if (!outsideBuildings(pos.x, pos.z)) result.building++;
+        const onDeckLevel = CAUSEWAY_DECKS.some(deck => Math.abs(deck.height - pos.y) < 0.2);
+        const deckY = onDeckLevel ? vergeHeight(pos.x, pos.z) : undefined;
+        // Confirm raster hits against the shoreline polygon near reed beds.
+        if (deckY === undefined && fastInside(pos.x, pos.z) && terrain.isWaterAt(pos.x, pos.z)) {
+          result.water++;
           continue;
         }
-        if (!outsideBuildings(pos.x, pos.z)) result.building++;
-        const h = ground.heightAt(pos.x, pos.z);
+        const h = deckY ?? ground.heightAt(pos.x, pos.z);
         if (!Number.isFinite(h)) continue;
         const delta = pos.y - h;
         if (delta > 2.0) result.floating++;

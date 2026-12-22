@@ -226,6 +226,7 @@ export function buildBuildings(
   terrain: {
     heightAt: (x: number, z: number) => number;
     isWaterAt?: (x: number, z: number) => boolean;
+    group?: THREE.Group;
     /** Surveyed outer shoreline rings, for the lakeside promenade. */
     outerRings?: [number, number][][];
   },
