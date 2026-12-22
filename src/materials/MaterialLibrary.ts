@@ -16,7 +16,7 @@
  */
 import * as THREE from "three";
 import { createFoliageTexture, type FoliageTextures } from "./FoliageTextures";
-import { loadLeafTextures, setLeafTiling, type LeafMaterialTextures } from "./LeafTextures";
+import { loadLeafTextures, type LeafMaterialTextures } from "./LeafTextures";
 import { createGroundDetail, type GroundDetailTextures } from "./GroundTextures";
 import { createCanopyTexture, type CanopyTextures } from "./CanopyTexture";
 
@@ -1145,9 +1145,6 @@ export class MaterialLibrary {
       // and broadleaf still differ without one texture per species.
       if (photographicLeaves) {
         const t = photographicLeaves;
-        // One atlas tile holds six leaves; sample it several times across a crown so an
-        // individual leaf ends up a few centimetres across on screen, not metres.
-        setLeafTiling(t, key === "willow" ? 3.0 : 2.4);
         const pm = new THREE.MeshStandardMaterial({
           color,
           map: t.map,

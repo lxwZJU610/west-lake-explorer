@@ -56,24 +56,12 @@ export interface WaterUniforms {
   /** Planar reflection colour target. */
   uReflectionMap: { value: THREE.Texture | null };
 
-  // ---- Screen-space refraction -----------------------------------------
-  /** Scene colour buffer rendered before the water pass. */
-  uSceneColor: { value: THREE.Texture | null };
-  /** Scene depth buffer, used to measure the water column thickness. */
-  uSceneDepth: { value: THREE.Texture | null };
-  /** Camera near / far, for linearising the depth buffer. */
-  uNearFar: { value: THREE.Vector2 };
   /** Beer-Lambert absorption per metre, RGB. */
   uWaterAbsorb: { value: THREE.Vector3 };
-  /** How far the lookup bends at the surface. */
-  uRefractStrength: { value: number };
-  /** Drawing-buffer size in pixels, for screen-space UVs. */
-  uResolution: { value: THREE.Vector2 };
   /** World -> reflection-UV matrix. */
   uReflectionMatrix: { value: THREE.Matrix4 };
   /** 0 disables planar reflection (low quality tier). */
   uReflectionStrength: { value: number };
-  uRefractionEnabled: { value: number };
   /** 诊断：>0 时水面输出纯品红，用于生成精确水面掩膜。默认 0。 */
   uDebugSolid: { value: number };
   uFoamStrength: { value: number };
@@ -124,15 +112,6 @@ export interface WaterResult {
   }) => void;
   /** Attach the planar reflection target + its projection matrix. */
   setReflection: (texture: THREE.Texture | null, matrix: THREE.Matrix4, strength: number) => void;
-  /** Bind the offscreen scene colour + depth used for screen-space refraction. */
-  setSceneBuffers: (
-    color: THREE.Texture | null,
-    depth: THREE.Texture | null,
-    near: number,
-    far: number,
-    width?: number,
-    height?: number
-  ) => void;
   /**
    * Bind an EXPLICIT environment map and its intensity.
    *
@@ -690,17 +669,11 @@ export function buildWater(
       ),
     },
     uReflectionMap: { value: null },
-    uSceneColor: { value: null },
-    uSceneDepth: { value: null },
-    uNearFar: { value: new THREE.Vector2(1, 26000) },
     // Pure water absorbs red first, then green; blue survives longest. These are per-metre
     // coefficients for the lake's turbid water (~2.3 m mean depth).
     uWaterAbsorb: { value: new THREE.Vector3(0.42, 0.14, 0.09) },
-    uRefractStrength: { value: 0.035 },
-    uResolution: { value: new THREE.Vector2(1, 1) },
     uReflectionMatrix: { value: new THREE.Matrix4() },
     uReflectionStrength: { value: 0 },
-    uRefractionEnabled: { value: 0 },
     uDebugSolid: { value: 0 },
     uFoamStrength: { value: 0 },
     // Seeded from the material so the first frame already matches; weather updates it later.
@@ -1056,66 +1029,18 @@ export function buildWater(
     // lookup), otherwise the sun specular and the environment reflection stay
     // mirror-smooth. normal is view-space at that point in the chunk sequence.
     shader.fragmentShader = shader.fragmentShader.replace(
-      "#include <normal_fragment_begin>",
+      "#include <normal_fragment_maps>",
       /* glsl */ `
-        #include <normal_fragment_begin>
         #include <normal_fragment_maps>
-
-        // REBUILD THE NORMAL AFTER normal_fragment_maps.
-        //
-        // Two bugs stacked here. First, computeVertexNormals() runs once at build time when
-        // the surface is perfectly flat, so every interpolated vertex normal still points
-        // straight up no matter how tall the FFT wave is — using it shades the lake as flat
-        // facets. Second, and worse, the previous attempt assigned the rebuilt normal BEFORE
-        // normal_fragment_maps, and that chunk overwrites normal again, so the correction
-        // never reached the lighting at all. That is why the lake stayed a featureless plane
-        // through several rounds of tuning.
-        //
-        // The normal is now built from the same two slope sources the geometry uses:
-        // the FFT slope cascades (large swell) and the analytic micro-ripple gradient
-        // (detail below what any affordable mesh can resolve).
-        {
-          vec3 fftN = fftNormalFrag(vLakeWorldPos.xz);
-          vec3 microWorld = lakeMicroNormal(vLakeWorldPos.xz);
-
-          // A normal's horizontal components ARE its slope (n.xz / n.y), so surfaces are
-          // added in slope space and rebuilt. Simply summing unit normals and re-normalising
-          // with y = 1 collapses the result toward straight up.
-          float fftNy = max(abs(fftN.y), 0.15);
-          vec2 slopeFft = fftN.xz / fftNy;
-          float microNy = max(abs(microWorld.y), 0.15);
-          vec2 slopeMicro = microWorld.xz / microNy;
-
-          // SLOPE MAGNITUDES MUST BE PHYSICAL.
-          //
-          // A/B test result (this is what identified the bug): setting the normal scale to 0
-          // made the angular "shattered glass" facets on the lake DISAPPEAR while leaving
-          // the wave geometry untouched. So the facets were never geometry — they were the
-          // shading normal being perturbed so hard that adjacent pixels pointed at wildly
-          // different parts of the sky.
-          //
-          // Why it got that large: fftNormalFrag returns a NORMAL, and its xz/n.y gives a
-          // slope that is already of order 1 for a choppy sea. Adding a second slope field of
-          // the same magnitude on top doubles it, and neither was scaled for a lake.
-          //
-          // Real wind-driven water has mean-square slope around 0.03-0.08 (Cox-Munk), i.e.
-          // typical slopes of 0.15-0.3. Both fields are therefore scaled to that range, and
-          // the micro layer gets the smaller share because it is the fine detail, not the
-          // swell.
-          // Clamp the aggregate slope to a physically plausible magnitude.
-          //
-          // Scaling alone was not enough: the slope textures can carry large values on steep
-          // crests, and no constant multiplier is correct for all of them. Cox-Munk puts real
-          // wind-driven water at typical slopes of 0.15-0.35; anything beyond ~0.45 makes
-          // adjacent pixels sample unrelated parts of the sky, which is exactly the shattered
-          // glass look. Clamping is magnitude-independent and cannot be defeated by a spike.
-          vec2 slopeTotal = slopeFft * 0.16 + slopeMicro * 0.11;
-          float slopeLen = length(slopeTotal);
-          if (slopeLen > 0.45) slopeTotal *= 0.45 / slopeLen;
-
-          vec3 combinedWorld = normalize(vec3(-slopeTotal.x, 1.0, -slopeTotal.y));
-          normal = normalize((viewMatrix * vec4(combinedWorld, 0.0)).xyz);
-        }
+        // One slope field for lighting, reflection, refraction and foam.
+        vec3 nFft = fftNormalFrag(vLakeWorldPos.xz);
+        vec3 nMicro = lakeMicroNormal(vLakeWorldPos.xz);
+        vec2 swell = nFft.xz / max(abs(nFft.y), 0.15);
+        vec2 ripples = nMicro.xz / max(abs(nMicro.y), 0.15);
+        vec2 slope = swell * 0.12 + ripples * 0.27;
+        slope /= max(1.0, length(slope) / 0.32);
+        vec3 normW = normalize(vec3(slope.x, 1.0, slope.y));
+        normal = normalize((viewMatrix * vec4(normW, 0.0)).xyz);
       `
     );
 
@@ -1206,15 +1131,9 @@ export function buildWater(
         uniform sampler2D uShoreField;
         uniform vec4 uShoreRect;
         uniform sampler2D uReflectionMap;
-        uniform sampler2D uSceneColor;
-        uniform sampler2D uSceneDepth;
-        uniform vec2 uNearFar;
         uniform vec3 uWaterAbsorb;
-        uniform float uRefractStrength;
-        uniform vec2 uResolution;
         uniform mat4 uReflectionMatrix;
         uniform float uReflectionStrength;
-        uniform float uRefractionEnabled;
         uniform float uDebugSolid;
         uniform float uFoamStrength;
         uniform float uSurfaceRoughness;
@@ -1222,37 +1141,6 @@ export function buildWater(
         uniform float uTime;
         uniform float uWaveStrength;
         varying vec3 vLakeWorldPos;
-
-        // The ripple helper lives in the VERTEX shader; the fragment stage needs
-        // its own copy to perturb the reflection lookup. Kept in sync manually.
-        vec3 lakeWaveNormalFrag(vec2 p) {
-          float wind = 0.55 + 0.45 * (
-            fract(sin(dot(p * 0.011 + vec2(uTime * 0.03, 0.0), vec2(12.9898, 78.233))) * 43758.5453)
-          );
-          vec2 g = vec2(0.0);
-          vec2 d;
-          float s;
-
-          d = normalize(vec2(1.0, 0.30));
-          s = cos(dot(p, d) * 0.24 + uTime * 0.55) * 0.032 * 0.24;
-          g += d * s;
-          d = normalize(vec2(-0.45, 1.0));
-          s = cos(dot(p, d) * 0.41 + uTime * 0.72) * 0.024 * 0.41;
-          g += d * s;
-          d = normalize(vec2(0.75, -0.65));
-          s = cos(dot(p, d) * 0.83 + uTime * 1.05) * 0.017 * 0.83;
-          g += d * s;
-          d = normalize(vec2(-1.0, -0.35));
-          s = cos(dot(p, d) * 1.37 + uTime * 1.31) * 0.011 * 1.37;
-          g += d * s;
-          d = normalize(vec2(0.25, 1.0));
-          s = cos(dot(p, d) * 2.23 + uTime * 1.62) * 0.008 * 2.23;
-          g += d * s;
-
-          g *= wind * uWaveStrength;
-          g = clamp(g, vec2(-0.35), vec2(0.35));
-          return normalize(vec3(-g.x, 1.0, -g.y));
-        }
 
         /** Cheap 1-octave value noise for the fragment stage. */
         float microHash(vec2 p) {
@@ -1269,69 +1157,35 @@ export function buildWater(
           );
         }
 
-        /**
-         * Micro-ripple normal, in world space.
-         *
-         * The render grid is ~9 m, so waves shorter than that cannot exist as
-         * geometry — which is why the water used to look like smooth plastic and
-         * the sun glint collapsed into one solid white streak. Wind ripples of
-         * 0.3–0.7 m wavelength are injected here as a normal perturbation
-         * instead: cheap, aliasing-free, and it is what turns the highlight into
-         * a field of sparkles.
-         */
-        /**
-         * Gradient of the value-noise field, used as a surface slope.
-         * Value noise is APERIODIC, which matters: a sum of sines (the previous
-         * approach) forms a regular lattice and reads as a woven fabric up
-         * close, no matter how many frequencies are added or how the phases are
-         * warped.
-         */
+        // Analytic derivative of the smoothstep-interpolated noise above.
+        // Each octave uses four hashes instead of three separate noise samples.
         vec2 noiseGradient(vec2 p) {
-          float e = 0.3;
-          float c = microNoise(p);
-          float gx = microNoise(p + vec2(e, 0.0)) - c;
-          float gz = microNoise(p + vec2(0.0, e)) - c;
-          return vec2(gx, gz) / e;
+          vec2 cell = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          float a = microHash(cell);
+          float b = microHash(cell + vec2(1.0, 0.0));
+          float c = microHash(cell + vec2(0.0, 1.0));
+          float d = microHash(cell + vec2(1.0));
+          return 6.0 * f * (1.0 - f) *
+            vec2(mix(b - a, d - c, u.y), mix(c - a, d - b, u.x));
         }
 
-        /**
-         * Micro-ripple normal, in world space.
-         *
-         * The render grid is ~9 m, so waves shorter than that cannot exist as
-         * geometry — which is why the water used to look like smooth plastic and
-         * the sun glint collapsed into one solid white streak. Two drifting
-         * noise layers (0.9 m and 0.43 m features) are injected here as a normal
-         * perturbation instead: cheap, aperiodic, aliasing-free, and it turns the
-         * highlight into a field of sparkles.
-         */
         vec3 lakeMicroNormal(vec2 p) {
           float t = uTime;
-          vec2 g = vec2(0.0);
-          // FOUR LAYERS, EACH ROUGHLY TWICE THE FREQUENCY OF THE LAST.
-          //
-          // Two layers at amplitudes 0.050/0.026 were far too weak: measured against
-          // reference photographs the surface still returned a coherent mirror image, which
-          // is the "镜子一样" the user reported. Real wind-driven water has slope variance at
-          // every scale from metres down to millimetres, and it is that variance — not the
-          // large swell — that destroys the mirror.
-          //
-          // The gradient amplitudes below are slopes (rise over run), so 0.19 is a ~11 degree
-          // tilt, which is what a brisk chop actually looks like at close range.
-          //
-          // The four layers drift in four different directions at four different speeds, so
-          // the interference pattern never repeats and never stops moving.
-          g += noiseGradient(p * 0.62 + vec2(t * 0.21, t * 0.09)) * 0.19;
-          g += noiseGradient(p * 1.45 + vec2(-t * 0.34, t * 0.17)) * 0.13;
-          g += noiseGradient(p * 3.10 - vec2(t * 0.26, -t * 0.41)) * 0.085;
-          g += noiseGradient(p * 6.80 - vec2(-t * 0.53, t * 0.37)) * 0.055;
-          // A fifth, finer layer.
-          //
-          // The four layers above bottom out around a 0.9 m feature, which is coarse enough
-          // that the water right in front of the camera (where one pixel covers a few
-          // centimetres) has no slope variation at all and renders as a flat plate. Real
-          // water always has capillary texture at that scale — that is what makes a close-up
-          // look like a liquid surface rather than a tinted floor.
-          g += noiseGradient(p * 14.5 + vec2(t * 0.71, -t * 0.44)) * 0.032;
+          // Stretch the ripples across the wind. Fade unresolved waves before
+          // they shimmer in the distance, keeping the long FFT swell.
+          vec2 wind = vec2(0.8, 0.6);
+          vec2 crossWind = vec2(-wind.y, wind.x);
+          vec2 q = vec2(dot(p, wind), dot(p, crossWind) * 0.48);
+          q.x += 0.32 * microNoise(p * 0.8);
+          float footprint = length(fwidth(q));
+          vec2 grad = noiseGradient(q * 1.4 - vec2(t * 0.65, t * 0.12)) * 0.12;
+          grad += noiseGradient(q * 3.7 - vec2(t * 1.05, -t * 0.31)) * 0.15
+                * (1.0 - smoothstep(0.10, 0.52, footprint));
+          grad += noiseGradient(q * 8.1 - vec2(t * 1.6, t * 0.43)) * 0.11
+                * (1.0 - smoothstep(0.04, 0.25, footprint));
+          vec2 g = wind * grad.x + crossWind * grad.y * 0.48;
           // Gust patches modulate the ripple strength across the lake.
           float gust = 0.42 + 0.58 * microNoise(p * 0.03 + vec2(t * 0.04, 0.0));
           g *= gust * uWaveStrength;
@@ -1435,63 +1289,6 @@ export function buildWater(
         vec2 shore = sampleShoreField(vLakeWorldPos.xz);
         float depthProxy = shore.x;
 
-        // --- 0. SCREEN-SPACE REFRACTION ------------------------------------
-        //
-        // THIS IS THE THING THAT WAS MISSING.
-        //
-        // Everything below shades the surface as an isolated sheet: body colour, fresnel,
-        // reflection, glitter. A sheet has no idea what is underneath it, so the result can
-        // only ever look like coloured glass. Real water is a VOLUME sitting on a bed, and
-        // most of what the eye reads as "water" is the bed seen THROUGH it — sand and stones
-        // in the shallows, going teal and then opaque as the column deepens.
-        //
-        // The scene has already been rendered into uSceneColor before this pass (see
-        // SceneManager's two-pass loop), so the bed and shoreline are available to sample.
-        // The lookup is offset by the surface normal (refraction), then the sampled colour is
-        // absorbed over the water column using Beer-Lambert.
-        vec3 refractedColor = vec3(0.0);
-        float waterColumn = 0.0;
-        {
-          vec2 screenUV = gl_FragCoord.xy / uResolution.xy;
-
-          // Bend the lookup along the surface normal. Stronger when facing the camera (the
-          // ray really does refract more at normal incidence) and clamped so the offset never
-          // walks off the surface into a neighbouring object.
-          vec3 nRefract = fftNormalFrag(vLakeWorldPos.xz);
-          if (uFftEnabled < 0.5) nRefract = lakeMicroNormal(vLakeWorldPos.xz);
-          vec2 bend = nRefract.xz * uRefractStrength;
-
-          // Depth of the opaque scene at this pixel, linearised. Anything the water covers
-          // is behind it, so the difference IS the water column thickness along the view ray.
-          float sceneZ = texture2D(uSceneDepth, screenUV).x;
-          float sceneLinear = (uNearFar.x * uNearFar.y) /
-            (uNearFar.y - sceneZ * (uNearFar.y - uNearFar.x));
-          // View-space depth of the water surface itself.
-          float surfaceLinear = -vViewPosition.z;
-          waterColumn = max(sceneLinear - surfaceLinear, 0.0);
-
-          // CLAMP THE COLUMN.
-          //
-          // Where the opaque buffer holds SKY (nothing drawn behind the water), the depth
-          // reads the far plane — 26 km. exp(-absorb * 26000) is exactly 0, so every such
-          // pixel rendered pure black and the whole lake went dark. Physically the column
-          // over sky is meaningless anyway: those pixels should show water body, not
-          // transmitted bed.
-          //
-          // 12 m is deeper than any point of West Lake (max 3.05 m), so clamping there loses
-          // nothing and keeps the exponential in a sane range.
-          waterColumn = clamp(waterColumn, 0.0, 12.0);
-
-          // Sampling the refracted colour.
-          vec3 sampled = texture2D(uSceneColor, screenUV + bend).rgb;
-
-          // BEER-LAMBERT: light is absorbed exponentially with distance through the water.
-          // Red is absorbed first, blue last, which is why deep water goes teal-blue rather
-          // than grey.
-          vec3 transmit = exp(-uWaterAbsorb * waterColumn);
-          refractedColor = sampled * transmit;
-        }
-
         // --- 1. Body colour by REAL distance from the bank -----------------
         // Shallow water near the shore is lighter and greener (you can see the
         // bed); deep water absorbs more and turns blue-teal.
@@ -1534,16 +1331,22 @@ export function buildWater(
           clamp(uAbsorption * absorptionDepth, 0.0, 0.75)
         );
 
-        {
-          float depthM = sampleDepthMetres(vLakeWorldPos.xz);
-          float trans = exp(-depthM * 0.90);
-          vec3 bedGlow = uShallowColor * 1.85 + vec3(0.055, 0.048, 0.026);
-          float bedVis = trans * (1.0 - smoothstep(1.6, 2.9, depthM));
-          gl_FragColor.rgb = mix(
-            gl_FragColor.rgb,
-            max(gl_FragColor.rgb, bedGlow),
-            clamp(bedVis * 0.85, 0.0, 0.66)
-          );
+        // Approximate the local bed as a horizontal plane at the measured depth.
+        // Trace the air-to-water ray to sample stationary patches of silt and gravel.
+        float depthM = sampleDepthMetres(vLakeWorldPos.xz);
+        vec3 viewDirW = normalize(cameraPosition - vLakeWorldPos);
+        if (depthM < 2.4) {
+          vec3 ray = refract(-viewDirW, normW, 1.0 / 1.333);
+          float pathM = depthM / max(-ray.y, 0.3);
+          vec2 bedXZ = vLakeWorldPos.xz + ray.xz * pathM;
+          float silt = microNoise(bedXZ * 0.85);
+          float grain = microNoise(bedXZ * 13.0);
+          vec3 bed = mix(vec3(0.13, 0.14, 0.084), vec3(0.36, 0.31, 0.19), silt);
+          bed *= 0.82 + grain * 0.36;
+          float visibility = (1.0 - smoothstep(0.4, 2.4, depthM))
+                           * smoothstep(0.035, 0.48, viewDirW.y);
+          vec3 transmission = exp(-(uWaterAbsorb + vec3(0.48)) * pathM);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, bed, transmission * visibility);
         }
 
         // ---- SHORELINE FOAM ------------------------------------------------
@@ -1554,12 +1357,9 @@ export function buildWater(
         // because that is the surveyed depth AT the bank — a band starting at zero would
         // never be sampled at all.
         {
-          float depthM = sampleDepthMetres(vLakeWorldPos.xz);
           float shoreBand = 1.0 - smoothstep(0.85, 1.35, depthM);
           if (shoreBand > 0.001) {
-            vec3 nF = fftNormalFrag(vLakeWorldPos.xz);
-            vec2 slopeF = nF.xz / max(abs(nF.y), 0.15);
-            float steep = clamp(length(slopeF) * 1.6, 0.0, 1.0);
+            float steep = clamp(length(swell) * 1.6, 0.0, 1.0);
             float windGate = clamp(uWaveStrength * 0.55, 0.0, 1.0);
             // microNoise, NOT vnoise: vnoise exists only in the vertex stage, and calling it
             // here silently broke fragment compilation — the entire lake rendered black.
@@ -1575,56 +1375,19 @@ export function buildWater(
           }
         }
 
-        // ---- REPLACE THE SURFACE WITH WHAT IS UNDER IT ----------------------
-        //
-        // The shading above produces a sheet lit from outside. The refracted scene is the
-        // bed seen through the water. They are COMBINED rather than swapped: the refracted
-        // term dominates in the shallows (short optical path, bed clearly visible) and fades
-        // out as the column deepens, at which point the body colour takes over.
-        //
-        // The crossover is driven by the actual column thickness, so it varies with the real
-        // bathymetry instead of being a uniform depth gate.
-        if (uRefractionEnabled > 0.5) {
-          // 0 m column -> fully refracted; beyond ~6 m -> fully body colour.
-          float seeThrough = exp(-waterColumn * 0.22);
-
-          gl_FragColor.rgb = mix(
-            gl_FragColor.rgb,
-            gl_FragColor.rgb * 0.35 + refractedColor,
-            seeThrough
-          );
-        }
-
         // --- 2. Planar reflection ------------------------------------------
         // Project the world position into the reflection image, then perturb the
         // lookup by the ripple normal so the reflection is not mirror-perfect.
-        vec3 Nv = normalize(vNormal);
+        vec3 Nv = normal;
         vec3 Vv = normalize(vViewPosition);
 
         if (uReflectionStrength > 0.001) {
           vec4 clipPos = uReflectionMatrix * vec4(vLakeWorldPos, 1.0);
           vec2 reflUV = clipPos.xy / max(clipPos.w, 1e-4);
-          // World-space ripple normal -> small screen-space offset.
-          // Perturb the reflection lookup with the ripple normal.
-          //
-          // NOTE: this deliberately uses the ANALYTIC normal, not the FFT one. Using
-          // fftNormal() here was tried and killed the entire reflection: that function
-          // samples four slope textures at world-space UVs, and inside the reflection branch
-          // those lookups pushed reflUV outside [0,1] on most of the lake, so the guard below
-          // rejected almost every pixel and the water went flat green.
-          vec3 rippleNormalWorld = lakeWaveNormalFrag(vLakeWorldPos.xz);
-          // 0.018 -> 0.06.
-          //
-          // The reflection is sampled from a half-resolution target and the lookup offset is
-          // what breaks it into a rippled image. At 0.018 the sampled reflection was almost
-          // perfectly aligned with the geometry, so the lake looked like a MIRROR rather
-          // than like water — every hill and building appeared sharp and undistorted.
-          //
-          // Real water always blurs and fragments its reflection because the surface normals
-          // vary at scales far below the visible pixel. 0.06 displaces the lookup by roughly
-          // 6% of the screen, which is enough to break the mirror image into moving patches
-          // while still keeping the reflected shapes recognisable.
-          reflUV += rippleNormalWorld.xz * 0.06;
+          // Break the reflection into wavelets without smearing distant silhouettes.
+          vec2 distortion = vec2(dot(slope, vec2(viewMatrix[0].x, viewMatrix[2].x)),
+                                 dot(slope, vec2(viewMatrix[0].z, viewMatrix[2].z)));
+          reflUV += clamp(distortion * vec2(0.055, 0.18), vec2(-0.024), vec2(0.024));
 
           if (reflUV.x > 0.0 && reflUV.x < 1.0 && reflUV.y > 0.0 && reflUV.y < 1.0) {
             vec3 reflCol = texture2D(uReflectionMap, reflUV).rgb * uReflectionGain;
@@ -1684,10 +1447,7 @@ export function buildWater(
             // mirror, so the reflection is pulled back and the body colour dominates.
             float reflAmount = fresnel * uReflectionStrength * uReflectionScale * mix(0.5, 1.0, shallowMask);
 
-            // Turbidity tint: a lake reflects through its own water, so the
-            // reflection is pulled toward the body colour rather than left as a
-            // pure mirror image.
-            reflCol = mix(reflCol, reflCol * bodyTint * 1.35, 0.55);
+            reflCol *= mix(vec3(1.0), bodyTint * 1.35, 0.18);
 
             // Soft border fade.
             //
@@ -1771,8 +1531,7 @@ export function buildWater(
         float scatterGrazing = pow(1.0 - clamp(dot(Nv, Vv), 0.0, 1.0), 2.0) * 0.85;
         // Turbid inland water scatters green-teal; the tint comes from the body colour so the
         // shallows and the deeps stay distinguishable instead of both washing to one hue.
-        vec3 scatterColor = mix(uShallowColor, uDeepColor, smoothstep(0.0, 1.0, depthProxy));
-        scatterColor = mix(scatterColor, bodyTint, 0.45);
+        vec3 scatterColor = bodyTint;
         // Modulated by the sky so an overcast or night sky does not leave the lake glowing.
         // The scattered light takes its COLOUR from the sky, not just its intensity.
         //
@@ -1842,16 +1601,6 @@ export function buildWater(
         // available there as -vLakeWorldPos relative to the camera, and the normal can be
         // recovered from the world-space slope field.
         vec3 sunW = normalize(uSunDirection);
-        vec3 viewDirW = normalize(cameraPosition - vLakeWorldPos);
-        // Recompute in this scope: fftN/microWorld above live inside the normal-rebuild
-        // block and are not visible here.
-        vec3 nFft = fftNormalFrag(vLakeWorldPos.xz);
-        vec3 nMicro = lakeMicroNormal(vLakeWorldPos.xz);
-        vec3 normW = normalize(vec3(
-          -(nFft.x / max(abs(nFft.y), 0.15) + nMicro.x / max(abs(nMicro.y), 0.15)),
-          1.0,
-          -(nFft.z / max(abs(nFft.y), 0.15) + nMicro.z / max(abs(nMicro.y), 0.15))
-        ));
 
         float sunTowardView = clamp(dot(-viewDirW, sunW), 0.0, 1.0);
         float backLit = pow(sunTowardView, 3.0);
@@ -2081,20 +1830,6 @@ export function buildWater(
     setEnvironmentMap: (texture: THREE.Texture | null, intensity: number) => {
       material.envMap = texture;
       material.envMapIntensity = intensity;
-      material.needsUpdate = true;
-    },
-    setSceneBuffers: (
-      color: THREE.Texture | null,
-      depth: THREE.Texture | null,
-      near: number,
-      far: number,
-      width?: number,
-      height?: number
-    ) => {
-      uniforms.uSceneColor.value = color;
-      uniforms.uSceneDepth.value = depth;
-      uniforms.uNearFar.value.set(near, far);
-      if (width && height) uniforms.uResolution.value.set(width, height);
       material.needsUpdate = true;
     },
     setReflection: (texture: THREE.Texture | null, matrix: THREE.Matrix4, strength: number) => {

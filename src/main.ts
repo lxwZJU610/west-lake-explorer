@@ -29,7 +29,7 @@ import { EnvironmentController } from "./environment/EnvironmentController";
 import { buildPrecipitation } from "./environment/Precipitation";
 import { buildEnvironmentPanel } from "./ui/EnvironmentPanel";
 import { createSnowCover } from "./environment/SnowCover";
-import { buildTerrain, CAUSEWAY_DECKS, type TerrainResult } from "./terrain/Terrain";
+import { buildTerrain, CAUSEWAY_DECKS, __terrainTimings, type TerrainResult } from "./terrain/Terrain";
 import { distToPolyline } from "./core/geo";
 import { buildWater, type WaterResult } from "./water/Water";
 import { createPlanarReflection, REFLECTION_EXCLUDE_LAYER } from "./water/PlanarReflection";
@@ -752,20 +752,26 @@ async function buildWorld(manager: SceneManager, mats: MaterialLibrary): Promise
 // Views
 // ---------------------------------------------------------------------------
 
-function goHome(immediate = false): void {
+function showView(view: typeof HOME_VIEW, immediate = false): void {
   ui.setActivePoi(null);
   ui.setPoiInfo(null);
-  if (labels) labels.setActive(null);
-  rig.flyTo(HOME_VIEW.position, HOME_VIEW.target, immediate ? 1 : 1500);
+  labels?.setActive(null);
+  rig.flyToView(view.position, view.target, immediate ? 1 : 1500);
+  envPanel?.sync();
+}
+
+function goHome(immediate = false): void {
+  showView(HOME_VIEW, immediate);
 }
 
 function applyPreset(id: string): void {
   const preset = CAMERA_PRESETS.find((p) => p.id === id);
-  if (!preset) return;
-  ui.setActivePoi(null);
-  ui.setPoiInfo(null);
-  if (labels) labels.setActive(null);
-  rig.flyTo(preset.position, preset.target, 1500);
+  if (preset) showView(preset);
+}
+
+function poiBaseY(position: { x: number; y: number; z: number }): number {
+  const ground = world?.terrain.heightAt(position.x, position.z);
+  return Math.max(position.y, ground ?? position.y);
 }
 
 function selectPoi(id: string, fly = true): void {
@@ -781,10 +787,11 @@ function selectPoi(id: string, fly = true): void {
   });
   if (labels) labels.setActive(id);
 
-  // Aim slightly above the base so tall pagodas frame nicely.
-  const focus = new THREE.Vector3(poi.position.x, poi.position.y + 12, poi.position.z);
   if (fly) {
-    rig.flyTo(poi.camera, { x: focus.x, y: focus.y, z: focus.z }, 1600);
+    const { x, z } = poi.position;
+    const y = poiBaseY(poi.position) + (poi.labelHeight ?? 24) * 0.5;
+    rig.flyToView(poi.camera, { x, y, z }, 1600);
+    envPanel?.sync();
   }
 }
 
@@ -1107,7 +1114,9 @@ async function boot(): Promise<void> {
     // what the check below catches.
     const lh = poi.labelHeight ?? 26;
     const proxyRadius = Math.max(6, Math.min(30, lh * 0.5));
-    const proxy = makePoiProxy(poi, proxyRadius, lh);
+    const { x, z } = poi.position;
+    const y = poiBaseY(poi.position);
+    const proxy = makePoiProxy({ ...poi, position: { x, y, z } }, proxyRadius, lh);
     scene.scene.add(proxy);
     picker.register(poi, proxy);
   }
@@ -1362,13 +1371,13 @@ async function boot(): Promise<void> {
       });
     }
 
+    rig.update(deltaMs);
     world?.water.update(t);
     // The camera must reach the vegetation layer BEFORE update() runs, because
-    // update() uses the camera-to-target distance to choose the LOD tier.
+    // wind and detail levels depend on the current camera position.
     if (world) world.vegetation.setCamera(rig.camera, rig.controls.target);
     world?.vegetation.update(t);
 
-    rig.update(deltaMs);
 
     // Keep the shadow frustum around what the camera is looking at, and keep
     // the water's sun highlight synced to the active light.
@@ -1377,32 +1386,6 @@ async function boot(): Promise<void> {
       world.water.setSunDirection(world.lighting.sunDirection);
     }
 
-    // Bind the offscreen scene buffers for water refraction.
-    //
-    // The target itself is filled by SceneManager's first pass. This just hands the water
-    // material the textures it will sample — done every frame because resize rebuilds the
-    // target and the depth texture identity changes with it.
-    // Three-stage water pipeline wiring: the scene manager hides the water during its
-    // opaque pre-pass and hands the resulting bed buffer to the water right before drawing
-    // it. Registered once, here, because it needs both the manager and the water material.
-    if (world && !scene.waterMesh) {
-      scene.waterMesh = world.water.mesh;
-      const cam = rig.camera as THREE.PerspectiveCamera;
-      scene.onBeforeWaterPass = (color, depth) => {
-        // Resolution must match the RENDER TARGET, not the CSS window: gl_FragCoord is in
-        // target pixels, so dividing by window.innerWidth produced UVs that were off by the
-        // pixel ratio — the refraction lookup landed in the wrong place and returned black.
-        const rt = scene.sceneTarget;
-        world!.water.setSceneBuffers(
-          color,
-          depth,
-          cam.near,
-          cam.far,
-          rt ? rt.width : window.innerWidth,
-          rt ? rt.height : window.innerHeight
-        );
-      };
-    }
 
     // Update the reflection BEFORE the main render, and only when it is due.
     if (reflectionEnabled) reflection.update(scene.renderer, scene.scene, rig.camera);
@@ -1486,7 +1469,7 @@ async function boot(): Promise<void> {
         for (const poi of POIS) {
           const anchor = new THREE.Vector3(
             poi.position.x,
-            poi.position.y + (poi.labelHeight ?? 26),
+            poiBaseY(poi.position) + (poi.labelHeight ?? 26),
             poi.position.z
           );
           answers.set(poi.id, cachedOcclusion(poi.id, anchor));
@@ -2148,7 +2131,7 @@ window.__WEST_LAKE__ = {
   counts: () => world?.vegetation.counts ?? null,
   /** Per-phase vegetation build timings (ms), for cold-load attribution. */
   buildTimings: () => world?.vegetation.timings ?? null,
-  terrainTimings: () => import("./terrain/Terrain").then((m) => m.__terrainTimings()),
+  terrainTimings: async () => __terrainTimings(),
   /** Per-phase boot timings (ms): each build step plus the first-frame render. */
   buildPhases: () => ({ ...buildPhaseTimings }),
   exportIds: () => [...exportTargets.keys()],
@@ -2293,11 +2276,7 @@ Object.defineProperty(window, "__WEST_LAKE_RENDERER__", {
   get: () => (typeof scene !== "undefined" && scene ? scene.renderer : null),
 });
 
-/**
- * Scene manager handle. Exposed so diagnostics can reach the offscreen targets and drive
- * the render passes directly — needed to verify screen-space refraction without guessing
- * from the final image.
- */
+/** Scene manager for render diagnostics. */
 Object.defineProperty(window, "__WEST_LAKE_MANAGER__", {
   configurable: true,
   get: () => (typeof scene !== "undefined" && scene ? scene : null),

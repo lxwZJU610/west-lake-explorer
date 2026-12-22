@@ -168,26 +168,10 @@ export interface VegetationOptions {
 // Tier definitions
 // ---------------------------------------------------------------------------
 
-/**
- * LOD band boundaries, in EFFECTIVE distance (see `updateLod`; a low camera halves
- * it, so these correspond to roughly half the physical distance when standing at
- * eye height).
- *
- * Stage four previously had two bands (0-380, 380+), which produced a visible
- * single geometry pop somewhere between 300 and 600 m — the exact range a viewer
- * spends most of their time in when walking the causeways. A third band halves
- * the size of each step.
- */
-// PHASE FOUR: reduced from 380 m.
-//
-// At eye level a tree 150 m away is already a small feature; drawing 492 full-detail
-// willow crowns (1092 triangles each, alpha-tested) for everything inside 380 m put the
-// high-tier scene at 4.9 M triangles and 17-23 fps. The detailed crown only needs to cover
-// the range at which its extra geometry is actually resolvable — roughly 150 m — and the
-// 12x6 LOD1 crown built in stage three carries the silhouette well beyond that.
+// Per-tree distance bands, in scene metres.
 const DETAIL_DISTANCE = 110;
 /** Band 2 (mid-detail) upper bound. */
-const MID_DISTANCE = 1000;
+const MID_DISTANCE = 460;
 /** Instances further than this from the lake centre are skyline woodland. */
 const HILL_RADIUS = 1300;
 
@@ -389,6 +373,16 @@ export async function buildVegetation(
   /** Height of the rendered ground surface (mesh-exact, islands included). */
   const ground: GroundSampler = buildGroundSampler(terrain);
 
+  const LANDMARK_GROVES: { x: number; z: number; r: number; mix: "willow" | "broadleaf" | "pine" }[] = [
+    { x: ANCHORS.liulangwenying.x, z: ANCHORS.liulangwenying.z, r: 430, mix: "willow" },
+    { x: ANCHORS.huagangguanyu.x, z: ANCHORS.huagangguanyu.z, r: 460, mix: "broadleaf" },
+    { x: ANCHORS.quyuanfenghe.x, z: ANCHORS.quyuanfenghe.z, r: 380, mix: "willow" },
+    { x: ANCHORS.nanpingwanzhong.x, z: ANCHORS.nanpingwanzhong.z, r: 340, mix: "broadleaf" },
+    { x: ANCHORS.leifeng.x, z: ANCHORS.leifeng.z, r: 340, mix: "pine" },
+    { x: ANCHORS.pinghuqiuyue.x, z: ANCHORS.pinghuqiuyue.z, r: 260, mix: "willow" },
+    { x: ANCHORS.baochuta.x, z: ANCHORS.baochuta.z, r: 320, mix: "pine" },
+    { x: ANCHORS.duanqiao.x, z: ANCHORS.duanqiao.z, r: 220, mix: "willow" },
+  ];
   const rngCauseway = makeRng(seedBase + 1);
   const rngIsland = makeRng(seedBase + 2);
   const rngShore = makeRng(seedBase + 3);
@@ -618,27 +612,13 @@ export async function buildVegetation(
     // the sway patch can never leak onto a material used by a rigid mesh.
     const swaying = swayEnabled && !!sway;
     const base = mats.foliage(0xffffff, foliageKey(key, hex) + (swaying ? "-sway" : ""));
-    // COPY EVERY MAP THE BASE MATERIAL CARRIES.
-    //
-    // This constructor used to rebuild the material from scratch with only `map` and
-    // `normalMap`, silently dropping `alphaMap` and `roughnessMap`. With the photographic
-    // leaf set that was fatal: alphaTest 0.42 with no alphaMap means every leaf CARD renders
-    // as a solid square — the exact opposite of the ragged silhouette the atlas provides.
-    const m = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: base.map,
-      normalMap: base.normalMap,
-      normalScale: base.normalScale ? base.normalScale.clone() : new THREE.Vector2(0.7, 0.7),
-      alphaMap: base.alphaMap ?? null,
-      roughnessMap: base.roughnessMap ?? null,
-      alphaTest: base.alphaTest ?? 0.18,
-      roughness: base.roughnessMap ? 1.0 : 0.8,
-      metalness: 0,
-      side: THREE.DoubleSide,
-      vertexColors: true,
-      envMapIntensity: base.envMapIntensity ?? 0.5,
-      alphaToCoverage: base.alphaToCoverage ?? false,
-    });
+    // Inherit the atlas and cutout settings when adding the wind shader.
+    const m = base.clone();
+    // The scan contains glossy highlights. Keep the leaf surface diffuse
+    // at canopy scale so distant crowns do not turn silver in direct sun.
+    m.roughnessMap = null;
+    m.roughness = 0.93;
+    m.normalScale.setScalar(0.45);
     m.name = `veg-${key}`;
     m.onBeforeCompile = (shader) => {
       // 1. Both sides of a leaf card must share ONE normal. three.js flips the
@@ -747,8 +727,6 @@ export async function buildVegetation(
       );
     };
     m.customProgramCacheKey = () => "veg-foliage-v5-lit-transmission";
-    // UVs are authored inside the atlas's opaque interior (see geoBuilder), so
-    // the clamp-to-edge wrapping of the library texture is exactly right here.
     if (swaying && sway) inst.registerSwayMaterial(m, sway);
     else inst.ownMaterial(m);
     canopyMaterials.set(key, m);
@@ -855,16 +833,6 @@ export async function buildVegetation(
    * alone. Trees inside a landmark grove are always close to a named viewpoint, so
    * they stay in the `near` slot and get the normal LOD treatment.
    */
-  const LANDMARK_GROVES: { x: number; z: number; r: number }[] = [
-    { x: ANCHORS.leifeng.x, z: ANCHORS.leifeng.z, r: 340 },
-    { x: ANCHORS.baochuta.x, z: ANCHORS.baochuta.z, r: 320 },
-    { x: ANCHORS.nanpingwanzhong.x, z: ANCHORS.nanpingwanzhong.z, r: 340 },
-    { x: ANCHORS.liulangwenying.x, z: ANCHORS.liulangwenying.z, r: 430 },
-    { x: ANCHORS.huagangguanyu.x, z: ANCHORS.huagangguanyu.z, r: 460 },
-    { x: ANCHORS.quyuanfenghe.x, z: ANCHORS.quyuanfenghe.z, r: 380 },
-    { x: ANCHORS.pinghuqiuyue.x, z: ANCHORS.pinghuqiuyue.z, r: 260 },
-    { x: ANCHORS.duanqiao.x, z: ANCHORS.duanqiao.z, r: 220 },
-  ];
   /** True when (x,z) lies inside any landmark grove. */
   const inLandmarkGrove = (x: number, z: number): boolean => {
     for (const g of LANDMARK_GROVES) {
@@ -890,8 +858,6 @@ export async function buildVegetation(
     }
     return { near, distant };
   };
-
-  const meshes: { mesh: THREE.InstancedMesh; tier: TierOptions }[] = [];
 
   const addMesh = (
     name: string,
@@ -919,25 +885,7 @@ export async function buildVegetation(
       swayAmplitude: opts.sway ?? 0,
       swayHeight: opts.height ?? 4,
     });
-    meshes.push({ mesh, tier: effectiveTier });
-    inst.trackTier(mesh, effectiveTier);
-    // Register for per-instance distance culling. Positions come from the same slot
-    // matrices the mesh was built from, so the distance sort is exact.
-    {
-      const pts: { x: number; z: number }[] = [];
-      for (let i = 0; i < slot.matrices.length; i++) {
-        const p = new THREE.Vector3().setFromMatrixPosition(slot.matrices[i]);
-        pts.push({ x: p.x, z: p.z });
-      }
-      inst.setCullOrigin(LAKE_BOUNDS.centerX, LAKE_BOUNDS.centerZ);
-      inst.prepareInstanceCulling(
-        mesh,
-        pts,
-        LAKE_BOUNDS.centerX,
-        LAKE_BOUNDS.centerZ,
-        effectiveTier
-      );
-    }
+    inst.trackTier(mesh, effectiveTier, slot);
   };
 
   for (const spec of TREE_SPECS) {
@@ -972,7 +920,7 @@ export async function buildVegetation(
         addMesh(`${spec.label}${variantTag}-trunk-near`, geometry.trunk, trunkMaterial, near, DETAILED_TIER, {
           castsShadow: spec.castsShadow,
         });
-        // LOD1: the medium mesh, 380-1000 m of effective distance.
+        // Mid-range trunks and crowns must share one distance band.
         addMesh(
           `${spec.label}${variantTag}-lod1`,
           geometry.canopySimple,
@@ -981,6 +929,7 @@ export async function buildVegetation(
           MID_TIER,
           { sway, height: geometry.height, castsShadow: false }
         );
+        addMesh(`${spec.label}${variantTag}-trunk-lod1`, geometry.trunkSimple, trunkMaterial, near, MID_TIER);
         // LOD2: the merged cheap mesh beyond that.
         addMesh(`${spec.label}${variantTag}-mid`, geometry.far, canopyMat, near, FAR_TIER, {
           sway,
@@ -1041,7 +990,7 @@ export async function buildVegetation(
     const grassMat = canopyMaterial("grass", LEAF_COLOUR.grass, { amplitude: 1.4, height: grassGeo.height });
     addMesh("草丛-near", grassGeo.canopy, grassMat, grassSlot, {
       fadeNear: 0,
-      fadeFar: 900,
+      fadeFar: 90,
       castShadow: false,
       receiveShadow: true,
     }, { sway: swayEnabled ? 1.4 : 0, height: grassGeo.height, castsShadow: false });
@@ -1094,28 +1043,7 @@ export async function buildVegetation(
 
   const update = (elapsedSeconds: number): void => {
     inst.update(elapsedSeconds, focusDistance);
-    // Pass the camera's altitude so the LOD tiers can account for viewing angle:
-    // a low camera needs finer geometry further out than an aerial one does.
-    inst.updateLod(focusDistance, cameraPos.y);
-    // Per-instance culling, with a radius taken from each tier's OWN designed range.
-    //
-    // A single global radius does not work: the detailed tier covers ~380 m while the
-    // distant tier covers kilometres, so one number either leaves the near tier uncropped
-    // or discards the far tier. Measured with a flat 2500 m radius, only the `-hills`
-    // meshes ever changed count — the feature was effectively dead for the geometry that
-    // matters most.
-    //
-    // IMPORTANT: the bound must come from `fadeFar` EXACTLY, not a multiple of it.
-    // A first attempt used `fadeFar * 1.6 + 400`, which for FAR_TIER (fadeFar = 40000, the
-    // sentinel meaning "no upper bound") evaluated to 64 km — i.e. no culling at all — and
-    // for DETAILED_TIER (380 m) gave 1008 m, far beyond the range that tier is ever drawn
-    // at. Triangle count went UP as a result. The clamp below keeps the intent: crop each
-    // tier at the distance beyond which it is no longer the tier being shown.
-    inst.applyInstanceCulling(cameraPos.x, cameraPos.z, (tier) => {
-      // `fadeFar` is the designed outer edge of this tier's band. Anything past it is
-      // either not drawn at all or drawn by a coarser tier.
-      return Math.min(tier.fadeFar, 3000);
-    });
+    inst.updateLod();
   };
 
   const setCamera = (camera: THREE.Camera, lookAt?: THREE.Vector3): void => {
@@ -1569,17 +1497,6 @@ export async function buildVegetation(
     const span = Math.max(centre.maxX - centre.minX, centre.maxZ - centre.minZ);
     const ring = LAKE_SHORELINE_RING();
 
-    // Real groves on the shore, each with its dominant species.
-    const groves: { x: number; z: number; r: number; mix: "willow" | "broadleaf" | "pine" }[] = [
-      { x: ANCHORS.liulangwenying.x, z: ANCHORS.liulangwenying.z, r: 430, mix: "willow" },
-      { x: ANCHORS.huagangguanyu.x, z: ANCHORS.huagangguanyu.z, r: 460, mix: "broadleaf" },
-      { x: ANCHORS.quyuanfenghe.x, z: ANCHORS.quyuanfenghe.z, r: 380, mix: "willow" },
-      { x: ANCHORS.nanpingwanzhong.x, z: ANCHORS.nanpingwanzhong.z, r: 340, mix: "broadleaf" },
-      { x: ANCHORS.leifeng.x, z: ANCHORS.leifeng.z, r: 340, mix: "pine" },
-      { x: ANCHORS.pinghuqiuyue.x, z: ANCHORS.pinghuqiuyue.z, r: 260, mix: "willow" },
-      { x: ANCHORS.baochuta.x, z: ANCHORS.baochuta.z, r: 320, mix: "pine" },
-      { x: ANCHORS.duanqiao.x, z: ANCHORS.duanqiao.z, r: 220, mix: "willow" },
-    ];
 
     // ---------------------------------------------------------------------
     // SAMPLING STRATEGY: target the groves directly, do not rely on luck.
@@ -1624,7 +1541,7 @@ export async function buildVegetation(
     const GROVE_DENSITY_PER_HA = 150;
 
     // --- 3a. Landmark groves, sampled per-grove -----------------------------
-    for (const g of groves) {
+    for (const g of LANDMARK_GROVES) {
       const areaHa = (Math.PI * g.r * g.r) / 10000;
       // `2.2` oversampled to compensate for the rejection probability below. At the old
       // density of 13/HA that was harmless; at 150/HA the compensation stacked with the
@@ -1662,24 +1579,11 @@ export async function buildVegetation(
         const clump = fbm2(x / 120, z / 120, 3, seedBase + 41);
         const clumpT = Math.max(0, (clump - 0.32) / 0.5);
         const edge = 1 - rad / g.r; // denser toward the grove centre
-        const p = (0.34 + 0.5 * edge) * (0.18 + clumpT * clumpT * 1.7);
+        const density = g.mix === "pine" ? 0.58 : 0.18;
+        const p = (0.34 + 0.5 * edge) * (density + clumpT * clumpT * 1.7);
         if (rngShore() > p) continue;
 
-        const roll = rngShore();
-        if (g.mix === "broadleaf") {
-          if (roll < 0.62) addShoreTree("broadleaf", x, z, h, "broadleaf");
-          else if (roll < 0.8) addShoreTree("willow", x, z, h, "willow");
-          else addShoreShrub(x, z, h);
-        } else if (g.mix === "pine") {
-          if (roll < 0.5) addShoreTree("pine", x, z, h, "pine");
-          else if (roll < 0.82) addShoreTree("broadleaf", x, z, h, "broadleaf");
-          else addShoreShrub(x, z, h);
-        } else {
-          if (roll < 0.48) addShoreTree("willow", x, z, h, "willow");
-          else if (roll < 0.68) addShoreTree("broadleaf", x, z, h, "broadleaf");
-          else if (roll < 0.9) addShoreShrub(x, z, h);
-          else addShoreTree("peach", x, z, h, "peach");
-        }
+        plantShoreMix(g.mix, x, z, h);
       }
     }
 
@@ -1741,11 +1645,7 @@ export async function buildVegetation(
       const p = (0.14 * bankWeight * bankWeight + 0.06) * (0.45 + clump * 0.75);
       if (rngShore() > p) continue;
 
-      const roll = rngShore();
-      if (roll < 0.48) addShoreTree("willow", x, z, h, "willow");
-      else if (roll < 0.68) addShoreTree("broadleaf", x, z, h, "broadleaf");
-      else if (roll < 0.9) addShoreShrub(x, z, h);
-      else addShoreTree("peach", x, z, h, "peach");
+      plantShoreMix("willow", x, z, h);
     }
 
     // Bank willows: a thin line right at the water, leaning out over it. This is
@@ -1786,7 +1686,25 @@ export async function buildVegetation(
     }
   }
 
-  function addShoreTree(key: string, x: number, z: number, h: number, _mix: string): void {
+  function plantShoreMix(mix: typeof LANDMARK_GROVES[number]["mix"], x: number, z: number, h: number): void {
+    const roll = rngShore();
+    if (mix === "broadleaf") {
+      if (roll < 0.62) addShoreTree("broadleaf", x, z, h);
+      else if (roll < 0.8) addShoreTree("willow", x, z, h);
+      else addShoreShrub(x, z, h);
+    } else if (mix === "pine") {
+      if (roll < 0.5) addShoreTree("pine", x, z, h);
+      else if (roll < 0.82) addShoreTree("broadleaf", x, z, h);
+      else addShoreShrub(x, z, h);
+    } else {
+      if (roll < 0.48) addShoreTree("willow", x, z, h);
+      else if (roll < 0.68) addShoreTree("broadleaf", x, z, h);
+      else if (roll < 0.9) addShoreShrub(x, z, h);
+      else addShoreTree("peach", x, z, h);
+    }
+  }
+
+  function addShoreTree(key: string, x: number, z: number, h: number): void {
     const spec = TREE_SPECS.find((s) => s.key === key);
     if (!spec) return;
     if (key === "broadleaf") {
@@ -2385,7 +2303,7 @@ function distToLines(x: number, z: number, lines: Point2[][]): number {
 /** Landmark clearance discs, derived from POIS so they track the real anchors. */
 const BUILDING_CLEARANCE: { x: number; z: number; r: number }[] = (() => {
   const radiusFor: Record<string, number> = {
-    leifeng: 46,
+    leifeng: 32,
     baochuta: 36,
     duanqiao: 20,
     huxinting: 26,
@@ -2397,7 +2315,7 @@ const BUILDING_CLEARANCE: { x: number; z: number; r: number }[] = (() => {
     liulangwenying: 20,
     nanpingwanzhong: 26,
     shuangfengchayun: 20,
-    Pinghu: 28,
+
     sudi: 0,
   };
   return POIS.map((p) => ({

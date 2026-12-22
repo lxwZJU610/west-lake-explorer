@@ -72,19 +72,50 @@ export async function loadLeafTextures(
     load("leaf-roughness.jpg", THREE.NoColorSpace),
   ]);
 
-  return { map, normalMap, alphaMap, roughnessMap };
+  const maps = { map, normalMap, alphaMap, roughnessMap };
+  clusterLeaves(maps);
+  return maps;
 }
 
-/**
- * Apply UV tiling to a leaf texture set.
- *
- * The leaf set is six leaves in a 1K tile. At one tile per canopy that would be six
- * gigantic leaves, so the canopy shader samples it many times across a crown; these
- * repeats control the apparent leaf size. Called by the material when a species needs a
- * different scale (a willow's small leaves vs a broadleaf's larger ones).
- */
-export function setLeafTiling(t: LeafMaterialTextures, repeat: number): void {
-  for (const tex of [t.map, t.normalMap, t.alphaMap, t.roughnessMap]) {
-    tex.repeat.set(repeat, repeat);
+/** Layer shifted scans once at load time. All four maps use the same leaf
+ * selection so veins, roughness and cutout edges stay registered. */
+function clusterLeaves(maps: LeafMaterialTextures): void {
+  const canvas = document.createElement("canvas");
+  const { width, height } = maps.alphaMap.image as HTMLImageElement;
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return;
+
+  const read = (texture: THREE.Texture) => {
+    ctx.drawImage(texture.image as HTMLImageElement, 0, 0);
+    return ctx.getImageData(0, 0, width, height);
+  };
+  const opacity = read(maps.alphaMap).data;
+  const indices = new Uint32Array(width * height);
+  const offsets = [[0, 0], [0.31, 0.57], [0.73, 0.23], [0.49, 0.84]]
+    .map(([u, v]) => [Math.round(u * width), Math.round(v * height)]);
+  for (const [dx, dy] of offsets) {
+    for (let y = 0; y < height; y++) {
+      const row = ((y + dy) % height) * width;
+      for (let x = 0; x < width; x++) {
+        const dst = y * width + x;
+        const src = row + (x + dx) % width;
+        if (opacity[src * 4] > opacity[indices[dst] * 4] || (dx === 0 && dy === 0)) {
+          indices[dst] = src;
+        }
+      }
+    }
+  }
+  for (const texture of Object.values(maps)) {
+    const pixels = new Uint32Array(read(texture).data.buffer);
+    const output = ctx.createImageData(width, height);
+    const packed = new Uint32Array(output.data.buffer);
+    for (let i = 0; i < packed.length; i++) packed[i] = pixels[indices[i]];
+    const tile = canvas.cloneNode() as HTMLCanvasElement;
+    tile.getContext("2d")!.putImageData(output, 0, 0);
+    texture.image = tile;
+    texture.repeat.setScalar(1.35);
+    texture.needsUpdate = true;
   }
 }

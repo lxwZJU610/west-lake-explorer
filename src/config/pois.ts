@@ -178,7 +178,7 @@ export const POIS: Poi[] = [
     description:
       "雷峰塔位于西湖南岸夕照山上，始建于五代吴越国太平兴国二年（977年），为吴越国王钱俶所建，初名皇妃塔。1924年旧塔倒塌，2002年在原址重建为八角五层楼阁式塔，通高约71.7米，塔底保留古塔遗址。夕阳西下时塔身金红，与湖光山色相映，即著名的西湖十景之一「雷峰夕照」。民间传说《白蛇传》中白娘子被镇于塔下，使其成为西湖最具传奇色彩的地标。",
     position: ANCHORS.leifeng,
-    camera: viewFrom(ANCHORS.leifeng, 200, 620, 190),
+    camera: viewFrom(ANCHORS.leifeng, 335, 164, 88),
     tenScenes: "雷峰夕照",
     source: "OSM way/229726934 (雷峰塔 building footprint, real coordinates)",
   },
@@ -461,20 +461,8 @@ export const CAMERA_PRESETS: CameraPreset[] = [
   {
     id: "leifeng-view",
     label: "雷峰夕照",
-    // PHASE-THREE TASK G REQUIRES SIX PRESETS; THIS WAS THE MISSING ONE.
-    //
-    // The brief lists 全湖鸟瞰 / 北望山景 / 湖面视角 / 苏堤长堤 / 白堤与断桥 / 雷峰塔视角.
-    // The project shipped the first five. The pagoda is the tallest landmark in the scene
-    // (71.7 m) and the one everything else is judged against, and it had no dedicated view.
-    //
-    // Framing: over the lake to the south-east, 700 m out, 60 m up. At that distance the
-    // tower subtends about 6 degrees, so it fills the frame vertically without needing an
-    // extreme wide angle; the ~3 degree down-angle keeps the lake surface in the lower
-    // third while still showing the 夕照山 hillside it stands on. The brief forbids a
-    // default that is too high (lake becomes a flat map) and one that is too low (camera
-    // buried in terrain), and 60 m over open water is neither.
-    position: { x: 142, y: 60, z: 1841 },
-    target: { x: ANCHORS.leifeng.x, y: 40, z: ANCHORS.leifeng.z },
+    position: viewFrom(ANCHORS.leifeng, 325, 440, 82),
+    target: { ...ANCHORS.leifeng, y: 61 },
   },
 ];
 

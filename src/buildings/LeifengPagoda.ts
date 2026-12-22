@@ -304,40 +304,26 @@ export function buildLeifengPagoda(
     bucket.add(lacquerMat, columns);
     bucket.add(stoneMat, bases);
 
-    // --- window/door opening per face ---
-    //
-    // SCOPE MATTERS. This panel used to be 52% of the wall width and 50% of its
-    // height, filled with near-black timber — so it covered most of the plaster
-    // and the tower read as a dark red box. The real building is light lime-washed
-    // wall with a modest opening in each face and vermilion framing.
+    // Fit the joinery to the apothem of the octagon, flush with each wall.
+    const faceRadius = wallR * Math.cos(Math.PI / 8);
+    const w = wallR * 0.42;
+    const h = spec.bodyH * 0.54;
     for (let f = 0; f < 8; f++) {
-      const a = Math.PI / 8 + ((f + 0.5) / 8) * Math.PI * 2;
-      const nx = Math.cos(a);
-      const nz = Math.sin(a);
-      const w = wallR * 0.34;
-      const h = spec.bodyH * 0.42;
-      // Recessed opening: a shallow dark reveal, not a full wall panel.
-      const panel = new THREE.BoxGeometry(w, h, 0.14);
-      panel.rotateY(Math.atan2(nx, nz));
-      panel.translate(nx * (wallR - 0.2), y + spec.bodyH * 0.5, nz * (wallR - 0.2));
-      bucket.add(darkTimberMat, panel);
-      // Vermilion surround so each opening reads as framed joinery.
-      for (const sgn of [-1, 1]) {
-        const jamb = new THREE.BoxGeometry(0.26, h + 0.3, 0.26);
-        jamb.translate((sgn * (w / 2 + 0.13)) * Math.cos(a + Math.PI / 2), y + spec.bodyH * 0.5, (sgn * (w / 2 + 0.13)) * Math.sin(a + Math.PI / 2));
-        jamb.translate(nx * (wallR - 0.05), 0, nz * (wallR - 0.05));
-        bucket.add(lacquerMat, jamb);
+      const angle = f * Math.PI / 4;
+      const frame = (width: number, height: number, depth: number, x: number, dy: number) =>
+        new THREE.BoxGeometry(width, height, depth)
+          .translate(x, y + spec.bodyH * 0.5 + dy, faceRadius + depth / 2 - 0.01)
+          .rotateY(angle);
+
+      bucket.add(darkTimberMat, frame(w, h, 0.06, 0, 0));
+      for (const side of [-1, 1]) {
+        bucket.add(lacquerMat, frame(0.19, h, 0.23, side * (w + 0.19) / 2, 0));
+        bucket.add(timberMat, frame(0.085, h, 0.13, side * w / 4, 0));
+        bucket.add(timberMat, frame(w, 0.075, 0.12, 0, side * h * 0.29));
       }
-      // Lintel above.
-      const lintel = new THREE.BoxGeometry(w + 1.1, 0.24, 0.34);
-      lintel.rotateY(Math.atan2(nx, nz));
-      lintel.translate(nx * (wallR - 0.02), y + spec.bodyH * 0.55 + h / 2 + 0.12, nz * (wallR - 0.02));
-      bucket.add(timberMat, lintel);
-      // Sill below.
-      const sill = new THREE.BoxGeometry(w + 1.1, 0.2, 0.4);
-      sill.rotateY(Math.atan2(nx, nz));
-      sill.translate(nx * (wallR - 0.02), y + spec.bodyH * 0.55 - h / 2 - 0.1, nz * (wallR - 0.02));
-      bucket.add(stoneMat, sill);
+      bucket.add(lacquerMat, frame(0.12, h, 0.17, 0, 0));
+      bucket.add(timberMat, frame(w + 0.68, 0.22, 0.32, 0, h / 2 + 0.11));
+      bucket.add(stoneMat, frame(w + 0.56, 0.18, 0.36, 0, -h / 2 - 0.09));
     }
 
     // --- floor band / architrave above the wall ---

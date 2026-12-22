@@ -38,6 +38,7 @@ interface Flight {
   toTarget: THREE.Vector3;
   fromFov: number;
   toFov: number;
+  lift: number;
   duration: number;
   elapsed: number;
 }
@@ -263,6 +264,13 @@ export class CameraRig {
     this.controls.enablePan = spec.allowPan;
   }
 
+  /** Select bounds for an authored view without triggering a second mode flight. */
+  flyToView(position: Vec3Like, target: Vec3Like, durationMs: number): void {
+    this.mode = position.y > VIEW_MODES.eye.maxAltitude ? "panorama" : "eye";
+    this.applyModeBounds();
+    this.flyTo(position, target, durationMs);
+  }
+
   /**
    * Fly to a viewpoint over `durationMs`.
    *
@@ -277,12 +285,7 @@ export class CameraRig {
     const toTarget = new THREE.Vector3(target.x, target.y, target.z);
     const toPos = new THREE.Vector3(position.x, position.y, position.z);
 
-    // Arc the camera upward a little on long moves so the travel reads as a sweep.
     const distance = fromPos.distanceTo(toPos);
-    if (distance > 900) {
-      const lift = Math.min(distance * 0.16, 420);
-      toPos.y = Math.max(toPos.y, toPos.y + lift * 0.35);
-    }
 
     // KEEP THE CAMERA WHERE THE PRESET PUT IT; PUSH THE TARGET FURTHER OUT INSTEAD.
     //
@@ -325,6 +328,7 @@ export class CameraRig {
       fromTarget,
       toTarget,
       fromFov: this.camera.fov,
+      lift: distance > 900 ? Math.min(distance * 0.12, 300) : 0,
       toFov: fov ?? this.camera.fov,
       duration: Math.max(1, durationMs),
       elapsed: 0,
@@ -350,6 +354,7 @@ export class CameraRig {
       const t = easeInOutCubic(raw);
 
       this.camera.position.lerpVectors(f.fromPos, f.toPos, t);
+      this.camera.position.y += 4 * t * (1 - t) * f.lift;
       this.controls.target.lerpVectors(f.fromTarget, f.toTarget, t);
       this.camera.fov = f.fromFov + (f.toFov - f.fromFov) * t;
       this.camera.updateProjectionMatrix();

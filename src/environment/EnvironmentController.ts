@@ -368,7 +368,8 @@ export class EnvironmentController {
     this.frame.horizon = lerpColor(sky.horizon, 0xb2b6ba, grey);
     this.frame.fogColor = lerpColor(sky.fog, 0xa8b0b8, grey * 0.85);
     // Tighter visibility under weather: fog density rises with the weather term.
-    this.frame.fogDensity = sky.fogDensity + w.fogAdd;
+    // Aerial perspective between the lakeshore and the distant ridgelines.
+    this.frame.fogDensity = sky.fogDensity * 2.7 + w.fogAdd;
     this.frame.ambientColor = lerpColor(sky.ambient, 0xa8b2bd, grey * 0.5);
     this.frame.ambientIntensity = w.ambientFactor * (sky.night > 0.5 ? nightAmbient : 1);
     this.frame.exposure = sky.exposure;

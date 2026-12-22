@@ -470,11 +470,7 @@ export function buildWillow(seed = 101, variant: 0 | 1 = 0): SpeciesGeometry {
   // hanging strip of plastic, not a willow: the atlas leaves were stretched to
   // the ribbon width so a single "leaf" became ~0.2 m long.
   //
-  // The strands are now segmented TWIGS (a thin brown ribbon at the spine,
-  // which reads as the hanging branch) with LEAF CARDS hung along them at their
-  // authored physical size. Cost: ~10 extra triangles per strand, and the
-  // close-up reads as leaves on a hanging branch instead of a ribbon.
-  const strands = broad ? 20 : 18;
+  const strands = broad ? 36 : 32;
   for (let i = 0; i < strands; i++) {
     const a = (i / strands) * Math.PI * 2 + rng() * 0.4;
     const rimR = crownR * (0.5 + rng() * 0.55);
@@ -486,42 +482,16 @@ export function buildWillow(seed = 101, variant: 0 | 1 = 0): SpeciesGeometry {
     const reach = 0.25 + rng() * 0.9;
     const drop = 3.6 + rng() * 2.4;
 
-    // Thin twig down the spine of the strand (bark colour, no atlas leaves).
+    // Taper the hanging sprays along a continuous curve.
     addStrand(canopy, {
-      x0: sx,
-      y0: sy,
-      z0: sz,
-      dirX,
-      dirZ,
-      reach,
-      drop,
-      width0: 0.035,
-      width1: 0.018,
-      segments: 3,
-      shade: 0.72,
-      shadeTip: 0.6,
-      fold: 0.15,
+      x0: sx, y0: sy, z0: sz, dirX, dirZ, reach, drop,
+      width0: 0.14 + rng() * 0.09,
+      width1: 0.012,
+      segments: 6,
+      shade: 0.92,
+      shadeTip: 0.75,
+      fold: 0.48,
     });
-
-    // Leaf cards hung along the same hanging curve.
-    const cardCount = 4;
-    for (let k = 0; k < cardCount; k++) {
-      const t = (k + 0.5) / cardCount;
-      const hx = reach * (1 - Math.pow(1 - t, 2.2));
-      const y = sy - drop * Math.pow(t, 1.55);
-      const px = sx + dirX * hx;
-      const pz = sz + dirZ * hx;
-      addLeafCards(canopy, {
-        count: 1,
-        radius: 0.34 + rng() * 0.2,
-        height: 0.3 + rng() * 0.16,
-        cardSize: 0.42 + rng() * 0.2,
-        centre: [px, y, pz],
-        seed: seed + i * 131 + k * 17,
-        shade: 0.92 + rng() * 0.18,
-        depth: 0.9,
-      });
-    }
   }
 
   // --- cheap LODs --------------------------------------------------------
@@ -887,40 +857,24 @@ export function buildPine(seed = 307, variant: 0 | 1 = 0): SpeciesGeometry {
   // tier restores the ragged canopy edge for a few triangles each.
   const canopySimple = createMeshData();
   leafOn(LEAF_COLOUR.pine, 1.0);
-  for (let t = 0; t < 2; t++) {
-    const f = t;
+  // Stagger branch clusters around the trunk to break up concentric discs.
+  const phase = rng() * Math.PI * 2;
+  for (let t = 0; t < 6; t++) {
+    const f = t / 5;
+    const a = phase + t * 2.4;
+    const radius = 2.15 - f * 0.98;
+    const reach = (1 - f) * 1.45;
+    const x = Math.cos(a) * reach;
+    const z = Math.sin(a) * reach;
+    const y = baseY + spanY * (0.16 + 0.91 * f);
     addBlob(canopySimple, {
-      radius: 3.0 - 1.5 * f,
-      height: (3.0 - 1.5 * f) * 0.24,
-      segments: 12,
-      rings: 4,
-      lumpiness: 0.34,
-      seed: seed + t * 31,
-      y: baseY + spanY * (0.25 + 0.5 * f),
+      x, y, z, radius, height: 1.1 + rng() * 0.45,
+      segments: 7, rings: 4, lumpiness: 0.55,
+      seed: seed + t * 31, shade: 0.76 + f * 0.32,
     });
-  }
-  addBlob(canopySimple, {
-    radius: 1.0,
-    height: 2.0,
-    segments: 5,
-    rings: 2,
-    lumpiness: 0.22,
-    seed: seed + 17,
-    y: trunkH + 0.5,
-  });
-  // Relief cards for LOD1: cheap, but they break the solid-silhouette look.
-  leafOn(LEAF_COLOUR.pine, 1.26);
-  for (let t = 0; t < 2; t++) {
     addLeafCards(canopySimple, {
-      // Smaller cards on LOD1: 7 cards at 1.9 m read as flat green slabs (the "穿模" report).
-      count: 22,
-      radius: 3.0 - 1.5 * t,
-      height: (3.0 - 1.5 * t) * 0.3,
-      cardSize: 0.85,
-      centre: [0, baseY + spanY * (0.25 + 0.5 * t), 0],
-      seed: seed + 61 + t * 7,
-      depth: 0.35,
-      flatten: 2.0,
+      count: 6, radius, height: 1.1, cardSize: 0.75,
+      centre: [x, y, z], seed: seed + 61 + t * 7,
     });
   }
   const trunkSimple = makeSimpleTrunk(seed + 53, trunkH, 0.4, 0.14, 5, "pine");

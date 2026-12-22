@@ -27,7 +27,7 @@
  */
 import * as THREE from "three";
 
-/** When a tier is on screen, given the camera's distance to its focus point. */
+/** Camera-to-instance distance range in metres, excluding the upper bound. */
 export interface TierOptions {
   /** Distance below which this tier is hidden (mutual exclusion with the LOD below). */
   fadeNear: number;
@@ -185,7 +185,7 @@ export class VegetationInstancer {
     let geometry: THREE.BufferGeometry = sourceGeometry;
     const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
     mesh.name = name;
-    mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     for (let i = 0; i < matrices.length; i++) mesh.setMatrixAt(i, matrices[i]);
     mesh.instanceMatrix.needsUpdate = true;
 
@@ -209,8 +209,9 @@ export class VegetationInstancer {
       // triangles across the lake.
       // ------------------------------------------------------------------
       geometry = geometry.clone();
+      mesh.geometry = geometry;
       const attr = new THREE.InstancedBufferAttribute(new Float32Array(phases), 1);
-      attr.setUsage(THREE.StaticDrawUsage);
+      attr.setUsage(THREE.DynamicDrawUsage);
       geometry.setAttribute("instancePhase", attr);
       this.own(geometry);
     }
@@ -218,7 +219,7 @@ export class VegetationInstancer {
     mesh.castShadow = tier.castShadow;
     mesh.receiveShadow = tier.receiveShadow;
 
-mesh.frustumCulled = false;
+    mesh.frustumCulled = false;
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();
 
@@ -286,184 +287,58 @@ mesh.frustumCulled = false;
     return this.strength;
   }
 
-  /** Meshes that participate in the near/far LOD toggle. */
-  readonly tierMeshes: { mesh: THREE.InstancedMesh; tier: TierOptions }[] = [];
-
-  trackTier(mesh: THREE.InstancedMesh, tier: TierOptions): void {
-    this.tierMeshes.push({ mesh, tier });
-  }
-
-  /**
-   * Per-instance distance culling.
-   *
-   * WHY THIS EXISTS
-   * ---------------
-   * Tiers used to toggle as a WHOLE: `mesh.visible = effective within [fadeNear,
-   * fadeFar]`. So whenever the detailed tier was on — which is whenever the camera is
-   * low, i.e. the 苏堤 walk and every landmark view — the mesh drew ALL its instances,
-   * including trees kilometres away on the far hills. Measuring the 苏堤 deck viewpoint
-   * showed 2439 pine + 2326 pineB + 3287 broadleaf + 3316 broadleafB detailed instances
-   * live at once, each ~272 triangles with an alpha-tested leaf material.
-   *
-   * That is why the deck view was both slow and visually wrong: hillside trees were
-   * rasterised at full detail, hundreds of them landing inside single pixels, which is
-   * what produced the slab-like canopy along the skyline.
-   *
-   * Implementation: rewrite each tier's instance buffer once, sorted by distance from a
-   * fixed origin, then per frame binary-search the cutoff and write `mesh.count`. Writing
-   * `count` is one integer per mesh per frame; no matrix uploads.
-   */
-  private readonly cullSets: {
+  private readonly lastLodPosition = new THREE.Vector3(Infinity, Infinity, Infinity);
+  private readonly tiers: {
     mesh: THREE.InstancedMesh;
-    /** Tier this mesh belongs to, so culling can use its own distance range. */
     tier: TierOptions;
-    /** Distance from the cull origin, ascending. */
-    dist: Float32Array;
-    total: number;
-    lastCut: number;
+    matrices: THREE.Matrix4[];
+    tints: THREE.Color[];
+    phases: number[];
+    indices: Uint32Array;
   }[] = [];
 
-  private cullOriginX = 0;
-  private cullOriginZ = 0;
-
-  /** Set the origin the culling permutations are sorted against. */
-  setCullOrigin(x: number, z: number): void {
-    this.cullOriginX = x;
-    this.cullOriginZ = z;
+  trackTier(mesh: THREE.InstancedMesh, tier: TierOptions, slot: {
+    matrices: THREE.Matrix4[];
+    tints: THREE.Color[];
+    phases: number[];
+  }): void {
+    if (tier.fadeFar === Infinity && tier.fadeNear === 0) return;
+    const indices = new Uint32Array(slot.matrices.length).fill(0xffffffff);
+    this.tiers.push({ mesh, tier, matrices: slot.matrices, tints: slot.tints, phases: slot.phases, indices });
   }
 
-  /**
-   * Build the distance-sorted instance order for a tier mesh.
-   *
-   * Call AFTER instance matrices are set. Positions come from the slot matrices, so the
-   * caller supplies them (it already has them).
-   */
-  prepareInstanceCulling(
-    mesh: THREE.InstancedMesh,
-    positions: { x: number; z: number }[],
-    originX: number,
-    originZ: number,
-    tier: TierOptions
-  ): void {
-    const n = positions.length;
-    if (n === 0 || mesh.count !== n) return;
-    this.cullOriginX = originX;
-    this.cullOriginZ = originZ;
-
-    const dist = new Float32Array(n);
-    const order = new Uint32Array(n);
-    for (let i = 0; i < n; i++) {
-      order[i] = i;
-      dist[i] = Math.hypot(positions[i].x - originX, positions[i].z - originZ);
-    }
-    const idx = Array.from(order).sort((a, b) => dist[a] - dist[b]);
-
-    // Read the existing matrices, then rewrite them in ascending-distance order so that
-    // truncating `count` always keeps a prefix of the nearest instances.
-    const mats: THREE.Matrix4[] = new Array(n);
-    const m = new THREE.Matrix4();
-    for (let i = 0; i < n; i++) {
-      mats[i] = new THREE.Matrix4();
-      mesh.getMatrixAt(i, m);
-      mats[i].copy(m);
-    }
-    const sortedDist = new Float32Array(n);
-    for (let i = 0; i < n; i++) {
-      mesh.setMatrixAt(i, mats[idx[i]]);
-      sortedDist[i] = dist[idx[i]];
-    }
-    mesh.instanceMatrix.needsUpdate = true;
-
-    this.cullSets.push({ mesh, tier, dist: sortedDist, total: n, lastCut: n });
-  }
-
-  /**
-   * Per-frame: keep instances within `maxDist` of the camera.
-   *
-   * The buffer is sorted by distance from the cull origin, so the visible set is a prefix
-   * found by binary search on (camera distance to origin + maxDist). That bound is
-   * conservative — it never culls something actually on screen — and it converges to the
-   * exact set as the camera moves away from the origin.
-   *
-   * `maxDist` may be given PER TIER. A single global radius is wrong: the detailed tier
-   * only ever covers a few hundred metres and the distant tier covers kilometres, so one
-   * number either leaves the near tier uncropped or throws away the far tier. Passing a
-   * function lets each tier use its own `fadeFar` plus a margin.
-   */
-  applyInstanceCulling(
-    cameraX: number,
-    cameraZ: number,
-    maxDist: number | ((tier: TierOptions) => number)
-  ): void {
-    if (this.cullSets.length === 0) return;
-    const camOriginDist = Math.hypot(cameraX - this.cullOriginX, cameraZ - this.cullOriginZ);
-    for (const rec of this.cullSets) {
-      const radius = typeof maxDist === "function" ? maxDist(rec.tier) : maxDist;
-      const limit = camOriginDist + radius;
-      let lo = 0;
-      let hi = rec.total;
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if (rec.dist[mid] <= limit) lo = mid + 1;
-        else hi = mid;
+  /** Compact each distance band in source order. Keep tint and wind phase
+   * attached to the same tree, and skip uploads when membership is stable. */
+  updateLod(): void {
+    if (this.cameraPos.distanceToSquared(this.lastLodPosition) < 4) return;
+    this.lastLodPosition.copy(this.cameraPos);
+    for (const { mesh, tier, matrices, tints, phases, indices } of this.tiers) {
+      const nearSq = tier.fadeNear ** 2;
+      const farSq = tier.fadeFar ** 2;
+      const phase = mesh.geometry.getAttribute("instancePhase");
+      let count = 0;
+      let changed = false;
+      for (let i = 0; i < matrices.length; i++) {
+        const e = matrices[i].elements;
+        const d2 = (e[12] - this.cameraPos.x) ** 2
+                 + (e[13] - this.cameraPos.y) ** 2
+                 + (e[14] - this.cameraPos.z) ** 2;
+        if (d2 < nearSq || d2 >= farSq) continue;
+        if (indices[count] !== i) {
+          indices[count] = i;
+          mesh.setMatrixAt(count, matrices[i]);
+          if (mesh.instanceColor) mesh.setColorAt(count, tints[i]);
+          if (phase) phase.setX(count, phases[i]);
+          changed = true;
+        }
+        count++;
       }
-      const cut = Math.min(rec.total, Math.max(1, lo));
-      if (cut !== rec.lastCut) {
-        rec.mesh.count = cut;
-        rec.lastCut = cut;
-      }
-    }
-  }
-
-  /**
-   * Show/hide the LOD tiers for the current camera.
-   *
-   * `distanceToFocus` is the distance from the camera to what it is looking at
-   * (the orbit target), NOT the camera's distance from the scene origin.
-   *
-   * A tier is visible on the half-open band `[fadeNear, fadeFar]`. Enforcing the
-   * LOWER bound is what makes adjacent tiers mutually exclusive: the previous
-   * version ignored `fadeNear`, so the detailed and the cheap mesh drew the same
-   * instances at the same places and z-fought across every canopy.
-   *
-   * Shadow casting is tied to tier visibility. An invisible mesh is skipped
-   * entirely by the shadow pass too, so only the tier actually being viewed pays
-   * for shadow submission.
-   */
-  updateLod(distanceToFocus: number, cameraHeight = Number.POSITIVE_INFINITY): void {
-    // VIEW-HEIGHT-AWARE LOD.
-    //
-    // `distanceToFocus` alone is a poor proxy for how large a tree appears on
-    // screen: a camera 500 m away and 470 m UP sees a 12 m tree as a few pixels,
-    // while a camera 500 m away and 4 m up sees the same tree filling a large part
-    // of the frame. With distance-only switching, the low, human-height views (the
-    // 苏堤 walk, the 雷峰塔 lakeside shot) were being given the coarse tiers
-    // intended for aerial views — which is why distant trees looked small and
-    // sparse from the deck.
-    //
-    // The correction is an "effective distance": when the camera is low, the
-    // effective distance is reduced so the finer tiers stay on further out. At and
-    // above ~200 m altitude no correction is applied (aerial views genuinely do
-    // want the cheap tiers).
-    const LOW_ALT = 30;   // below this the camera is at human height
-    const HIGH_ALT = 200; // above this, no correction
-    const clampedH = Math.max(0, cameraHeight);
-    const lowness =
-      clampedH <= LOW_ALT
-        ? 1
-        : clampedH >= HIGH_ALT
-          ? 0
-          : 1 - (clampedH - LOW_ALT) / (HIGH_ALT - LOW_ALT);
-    // Up to 2.6x more reach for the detailed tier when standing on the ground.
-    const effective = distanceToFocus / (1 + 1.6 * lowness);
-
-    for (const entry of this.tierMeshes) {
-      const visible =
-        distanceToFocus >= 0 &&
-        effective >= entry.tier.fadeNear &&
-        effective <= entry.tier.fadeFar;
-      entry.mesh.visible = visible;
-      entry.mesh.castShadow = visible && entry.tier.castShadow;
+      mesh.count = count;
+      mesh.visible = count > 0;
+      if (!changed) continue;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      if (phase) phase.needsUpdate = true;
     }
   }
 
@@ -475,7 +350,7 @@ mesh.frustumCulled = false;
     this.textures.length = 0;
     this.materials.length = 0;
     this.swayTargets.length = 0;
-    this.tierMeshes.length = 0;
+    this.tiers.length = 0;
     this.parent.clear();
   }
 }
