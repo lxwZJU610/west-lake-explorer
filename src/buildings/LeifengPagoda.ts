@@ -123,7 +123,8 @@ export interface LeifengResult {
 
 export function buildLeifengPagoda(
   mats: MaterialLibrary,
-  terrain: { heightAt: (x: number, z: number) => number; group?: THREE.Group }
+  terrain: { heightAt: (x: number, z: number) => number; group?: THREE.Group },
+  exterior?: THREE.Group
 ): LeifengResult {
   const root = new THREE.Group();
   root.name = "leifeng-pagoda";
@@ -179,8 +180,10 @@ export function buildLeifengPagoda(
   root.position.set(center[0], groundY, center[1]);
 
   const bucket = new GeoBucket();
-  const stoneMat = mats.dressedStone();
-  const brickMat = mats.stone();
+  const granite = exterior?.getObjectByName("Leifeng_Stone");
+  const facing = granite instanceof THREE.Mesh ? granite.material as THREE.MeshStandardMaterial : undefined;
+  const stoneMat = facing ?? mats.dressedStone();
+  const brickMat = facing ?? mats.stone();
   const timberMat = mats.timber();
   const darkTimberMat = mats.timber(true);
   const lacquerMat = mats.lacquer();
@@ -307,221 +310,232 @@ export function buildLeifengPagoda(
   // -------------------------------------------------------------------------
   // 3. The five storeys
   // -------------------------------------------------------------------------
-  let y = TERRACE_HEIGHT + PLINTH_HEIGHT;
+  if (exterior) {
+    exterior.traverse(o => {
+      if (o instanceof THREE.Mesh && o.material.name === "Lantern") {
+        o.name = "leifeng-eave-strip";
+        o.material = stripMat;
+        stripMeshes.push(o);
+      }
+    });
+    root.add(exterior);
+  } else {
+    let y = TERRACE_HEIGHT + PLINTH_HEIGHT;
 
-  for (let s = 0; s < STOREYS; s++) {
-    const spec = STOREY_SPECS[s];
-    const wallR = spec.radius;
+    for (let s = 0; s < STOREYS; s++) {
+      const spec = STOREY_SPECS[s];
+      const wallR = spec.radius;
 
-    // --- painted plaster body (timber-frame infill) ---
-    const wall = polygonalWallGeometry(wallR, 8, spec.bodyH, 0.5);
-    wall.translate(0, y, 0);
-    bucket.add(plasterMat, wall);
+      // --- painted plaster body (timber-frame infill) ---
+      const wall = polygonalWallGeometry(wallR, 8, spec.bodyH, 0.5);
+      wall.translate(0, y, 0);
+      bucket.add(plasterMat, wall);
 
-    // --- eight corner columns in red lacquer ---
-    const colR = Math.max(0.34, wallR * 0.048);
-    const { columns, bases } = columnsGeometry(wallR + 0.07, 8, spec.bodyH, colR, colR * 1.7, Math.PI / 8);
-    columns.translate(0, y, 0);
-    bases.translate(0, y, 0);
-    bucket.add(lacquerMat, columns);
-    bucket.add(stoneMat, bases);
+      // --- eight corner columns in red lacquer ---
+      const colR = Math.max(0.34, wallR * 0.048);
+      const { columns, bases } = columnsGeometry(wallR + 0.07, 8, spec.bodyH, colR, colR * 1.7, Math.PI / 8);
+      columns.translate(0, y, 0);
+      bases.translate(0, y, 0);
+      bucket.add(lacquerMat, columns);
+      bucket.add(stoneMat, bases);
 
-    // Fit the joinery to the apothem of the octagon, flush with each wall.
-    const faceRadius = wallR * Math.cos(Math.PI / 8);
-    const w = wallR * 0.42;
-    const h = spec.bodyH * 0.54;
-    for (let f = 0; f < 8; f++) {
-      const angle = f * Math.PI / 4;
-      const frame = (width: number, height: number, depth: number, x: number, dy: number) =>
-        new THREE.BoxGeometry(width, height, depth)
-          .translate(x, y + spec.bodyH * 0.5 + dy, faceRadius + depth / 2 - 0.01)
-          .rotateY(angle);
+      // Fit the joinery to the apothem of the octagon, flush with each wall.
+      const faceRadius = wallR * Math.cos(Math.PI / 8);
+      const w = wallR * 0.42;
+      const h = spec.bodyH * 0.54;
+      for (let f = 0; f < 8; f++) {
+        const angle = f * Math.PI / 4;
+        const frame = (width: number, height: number, depth: number, x: number, dy: number) =>
+          new THREE.BoxGeometry(width, height, depth)
+            .translate(x, y + spec.bodyH * 0.5 + dy, faceRadius + depth / 2 - 0.01)
+            .rotateY(angle);
 
-      if (s === 0 && f === 4) {
-        const doorHeight = 4.65;
-        const mid = (doorHeight - spec.bodyH) / 2;
-        bucket.add(darkTimberMat, frame(w, doorHeight, 0.12, 0, mid));
-        bucket.add(bronzeMat, frame(0.055, doorHeight, 0.18, 0, mid));
-        for (const side of [-1, 1]) {
-          bucket.add(lacquerMat, frame(w / 2 - 0.06, doorHeight - 0.12, 0.16, side * w / 4, mid));
-          bucket.add(timberMat, frame(0.25, doorHeight, 0.32, side * (w + 0.25) / 2, mid));
-          for (let row = 0; row < 5; row++) {
-            for (let col = 0; col < 3; col++) {
-              const stud = new THREE.SphereGeometry(0.068, 8, 6);
-              stud.translate(side * (0.32 + col * 0.82), y + 0.55 + row * 0.88, faceRadius + 0.16);
-              bucket.add(bronzeMat, stud.rotateY(angle));
+        if (s === 0 && f === 4) {
+          const doorHeight = 4.65;
+          const mid = (doorHeight - spec.bodyH) / 2;
+          bucket.add(darkTimberMat, frame(w, doorHeight, 0.12, 0, mid));
+          bucket.add(bronzeMat, frame(0.055, doorHeight, 0.18, 0, mid));
+          for (const side of [-1, 1]) {
+            bucket.add(lacquerMat, frame(w / 2 - 0.06, doorHeight - 0.12, 0.16, side * w / 4, mid));
+            bucket.add(timberMat, frame(0.25, doorHeight, 0.32, side * (w + 0.25) / 2, mid));
+            for (let row = 0; row < 5; row++) {
+              for (let col = 0; col < 3; col++) {
+                const stud = new THREE.SphereGeometry(0.068, 8, 6);
+                stud.translate(side * (0.32 + col * 0.82), y + 0.55 + row * 0.88, faceRadius + 0.16);
+                bucket.add(bronzeMat, stud.rotateY(angle));
+              }
             }
           }
+          bucket.add(lacquerMat, frame(w + 1, 0.34, 0.48, 0, mid + doorHeight / 2 + 0.17));
+          continue;
         }
-        bucket.add(lacquerMat, frame(w + 1, 0.34, 0.48, 0, mid + doorHeight / 2 + 0.17));
-        continue;
+        bucket.add(darkTimberMat, frame(w, h, 0.06, 0, 0));
+        for (const side of [-1, 1]) {
+          bucket.add(lacquerMat, frame(0.19, h, 0.23, side * (w + 0.19) / 2, 0));
+          bucket.add(timberMat, frame(0.085, h, 0.13, side * w / 4, 0));
+          bucket.add(timberMat, frame(w, 0.075, 0.12, 0, side * h * 0.29));
+        }
+        bucket.add(lacquerMat, frame(0.12, h, 0.17, 0, 0));
+        bucket.add(timberMat, frame(w + 0.68, 0.22, 0.32, 0, h / 2 + 0.11));
+        bucket.add(stoneMat, frame(w + 0.56, 0.18, 0.36, 0, -h / 2 - 0.09));
       }
-      bucket.add(darkTimberMat, frame(w, h, 0.06, 0, 0));
-      for (const side of [-1, 1]) {
-        bucket.add(lacquerMat, frame(0.19, h, 0.23, side * (w + 0.19) / 2, 0));
-        bucket.add(timberMat, frame(0.085, h, 0.13, side * w / 4, 0));
-        bucket.add(timberMat, frame(w, 0.075, 0.12, 0, side * h * 0.29));
+
+      // --- floor band / architrave above the wall ---
+      const floorBand = polygonalWallGeometry(wallR + 0.28, 8, 0.42, 0.55);
+      floorBand.translate(0, y + spec.bodyH, 0);
+      bucket.add(timberMat, floorBand);
+      // Recessed shadow groove just above the wall: at distance this is the dark
+      // line that separates one storey from the roof of the one below it, and it is
+      // what gives a pagoda its "stacked" reading. Without it the storeys blur into
+      // a single cylinder.
+      {
+        const groove = polygonalWallGeometry(wallR + 0.06, 8, 0.3, 0.0);
+        groove.translate(0, y + spec.bodyH - 0.18, 0);
+        bucket.add(darkTimberMat, groove);
       }
-      bucket.add(lacquerMat, frame(0.12, h, 0.17, 0, 0));
-      bucket.add(timberMat, frame(w + 0.68, 0.22, 0.32, 0, h / 2 + 0.11));
-      bucket.add(stoneMat, frame(w + 0.56, 0.18, 0.36, 0, -h / 2 - 0.09));
+
+      // --- 斗拱 bracket band under the eave ---
+      const bandH = Math.max(0.6, spec.bodyH * 0.15);
+      const band = dougongBandGeometry(
+        wallR + 0.45,
+        8,
+        bandH,
+        Math.max(0.65, spec.radius * 0.11),
+        4,
+        Math.PI / 8
+      );
+      band.translate(0, y + spec.bodyH + 0.42, 0);
+      bucket.add(timberMat, band);
+
+      // --- 平座 balcony slab + railing (all storeys except the ground floor) ---
+      if (spec.hasBalcony) {
+        const balconyR = wallR + 2.0;
+        const slab = terraceGeometry(balconyR, 8, 0.34, 2, Math.PI / 8, 0.3);
+        slab.translate(0, y + spec.bodyH + 0.42 + bandH, 0);
+        bucket.add(timberMat, slab);
+
+        const railH = 1.15;
+        // Radius must be the slab's FACE radius, not its circumradius: the rails are
+        // built as chords between adjacent vertices, so passing `balconyR - 0.2`
+        // put the chord apex OUTSIDE the slab and through the wall above, which is
+        // what showed as thin rods sticking out beside the tower.
+        // `railingGeometry` lays each rail along the chord between two ring points
+        // at the radius it is given, so the correct radius is the slab edge itself
+        // (minus a small inset). Dividing by cos(pi/8) as well shrank it twice and
+        // left the rails floating inside the balcony.
+        const rail = railingGeometry(balconyR - 0.35, 8, railH, { postSpacing: 1.3 });
+        rail.translate(0, y + spec.bodyH + 0.42 + bandH + 0.34, 0);
+        bucket.add(lacquerMat, rail);
+
+        // 挂落 apron hanging under the balcony.
+        const apron = polygonalWallGeometry(balconyR - 0.12, 8, 0.3, 0.14);
+        apron.translate(0, y + spec.bodyH + 0.42 + bandH - 0.3, 0);
+        bucket.add(timberMat, apron);
+      }
+
+      // --- 飞檐 curved eave ---
+      //
+      // The roof must start ABOVE the balcony railing, not level with it.
+      //
+      // Both used the same `+0.34` offset, so on the four storeys that have a 平座
+      // the eave base sat at the railing's springing height and the 1.15 m railing
+      // passed straight through the roof — visible as thin rods poking out beside
+      // every balcony. The eave now clears the full railing height plus a gap.
+      const balconyRise = spec.hasBalcony ? 0.34 + 1.15 + 0.18 : 0;
+      const eaveBase = y + spec.bodyH + 0.42 + bandH + balconyRise;
+      const roofOpts = {
+        sides: 8,
+        eaveRadius: spec.eaveR,
+        ridgeRadius: wallR * 0.5,
+        roofHeight: STOREY_ROOF_HEIGHT,
+        thickness: spec.eaveThickness,
+        cornerLift: 0.24,
+        sag: 0.3,
+        radialSteps: 7,
+        center: new THREE.Vector3(0, eaveBase, 0),
+        eaveOverhang: 0.9,
+      };
+      bucket.add(tileMat, curvedRoofGeometry(roofOpts));
+      bucket.add(bronzeMat, cornerRibsGeometry(roofOpts, 0.42));
+      // LED strip just under the eave edge: a thin ring following the eave radius.
+      {
+        const ring = new THREE.TorusGeometry(spec.eaveR * 0.985, 0.14, 6, 56);
+        ring.rotateX(Math.PI / 2);
+        ring.translate(0, eaveBase - spec.eaveThickness * 0.35, 0);
+        const strip = new THREE.Mesh(ring, stripMat);
+        strip.name = "leifeng-eave-strip";
+        root.add(strip);
+        stripMeshes.push(strip);
+      }
+      // Tile courses: concentric tile bands following the ROOF PROFILE.
+      //
+      // These used to be placed at fixed heights, independent of the roof surface —
+      // so at some radii they sat ABOVE it and stuck out through the eave as flat
+      // plates (visible from the near view as horizontal slabs beside the tower).
+      // They now take their height from the same profile function the roof uses, so
+      // they sit on the tiles where they belong.
+      for (let t = 0; t < 3; t++) {
+        const rt = spec.eaveR * (0.66 + t * 0.14);
+        // Follow the roof's own curve: y falls as radius grows, with the same
+        // `cornerLift`/`sag` character. Approximated by sampling the same power law
+        // the roof frames use (r = R * q^0.78 => q = (r/R)^(1/0.78)).
+        const eaveR = spec.eaveR + 1.25; // include the overhang, as roofFrames does
+        const frac = Math.min(1, rt / eaveR);
+        const q = Math.pow(frac, 1 / 0.78);
+        const lift = 0.62 * (eaveR - wallR * 0.5) * q * q;
+        const bell = Math.sin(Math.PI * q);
+        const sagDrop = -0.46 * STOREY_ROOF_HEIGHT * bell * bell * (1 - 0.35 * q);
+        const y = eaveBase + STOREY_ROOF_HEIGHT * (1 - q) + lift + sagDrop;
+        const bandGeo = polygonalWallGeometry(rt, 8, 0.1, 0.06);
+        bandGeo.translate(0, y + 0.05, 0);
+        bucket.add(warmTileMat, bandGeo);
+      }
+      // Eave fascia board, just INSIDE the tile edge.
+      //
+      // `polygonalWallGeometry` is a ring of flat faces at the given circumradius;
+      // at 0.98 * eaveR its chord apexes reached past the eave tip and appeared as
+      // thin rods sticking out beside the roof. The roof's outer radius is
+      // `eaveR + eaveOverhang`, and the fascia belongs a little inside that, on the
+      // steep part of the soffit.
+      const fasciaR = (spec.eaveR + roofOpts.eaveOverhang) * 0.9;
+      const fascia = polygonalWallGeometry(fasciaR, 8, 0.34, 0.26);
+      fascia.translate(0, eaveBase + 0.02, 0);
+      bucket.add(warmTileMat, fascia);
+      // Ridge cap closing the top of this storey's roof.
+      const cap = apexCapGeometry(wallR * 0.5, 0.55, 8);
+      cap.translate(0, eaveBase + STOREY_ROOF_HEIGHT - 0.2, 0);
+      bucket.add(tileMat, cap);
+
+      y += STOREY_STRIDE;
     }
 
-    // --- floor band / architrave above the wall ---
-    const floorBand = polygonalWallGeometry(wallR + 0.28, 8, 0.42, 0.55);
-    floorBand.translate(0, y + spec.bodyH, 0);
-    bucket.add(timberMat, floorBand);
-    // Recessed shadow groove just above the wall: at distance this is the dark
-    // line that separates one storey from the roof of the one below it, and it is
-    // what gives a pagoda its "stacked" reading. Without it the storeys blur into
-    // a single cylinder.
-    {
-      const groove = polygonalWallGeometry(wallR + 0.06, 8, 0.3, 0.0);
-      groove.translate(0, y + spec.bodyH - 0.18, 0);
-      bucket.add(darkTimberMat, groove);
-    }
-
-    // --- 斗拱 bracket band under the eave ---
-    const bandH = Math.max(0.6, spec.bodyH * 0.15);
-    const band = dougongBandGeometry(
-      wallR + 0.45,
-      8,
-      bandH,
-      Math.max(0.65, spec.radius * 0.11),
-      4,
-      Math.PI / 8
-    );
-    band.translate(0, y + spec.bodyH + 0.42, 0);
-    bucket.add(timberMat, band);
-
-    // --- 平座 balcony slab + railing (all storeys except the ground floor) ---
-    if (spec.hasBalcony) {
-      const balconyR = wallR + 2.0;
-      const slab = terraceGeometry(balconyR, 8, 0.34, 2, Math.PI / 8, 0.3);
-      slab.translate(0, y + spec.bodyH + 0.42 + bandH, 0);
-      bucket.add(timberMat, slab);
-
-      const railH = 1.15;
-      // Radius must be the slab's FACE radius, not its circumradius: the rails are
-      // built as chords between adjacent vertices, so passing `balconyR - 0.2`
-      // put the chord apex OUTSIDE the slab and through the wall above, which is
-      // what showed as thin rods sticking out beside the tower.
-      // `railingGeometry` lays each rail along the chord between two ring points
-      // at the radius it is given, so the correct radius is the slab edge itself
-      // (minus a small inset). Dividing by cos(pi/8) as well shrank it twice and
-      // left the rails floating inside the balcony.
-      const rail = railingGeometry(balconyR - 0.35, 8, railH, { postSpacing: 1.3 });
-      rail.translate(0, y + spec.bodyH + 0.42 + bandH + 0.34, 0);
-      bucket.add(lacquerMat, rail);
-
-      // 挂落 apron hanging under the balcony.
-      const apron = polygonalWallGeometry(balconyR - 0.12, 8, 0.3, 0.14);
-      apron.translate(0, y + spec.bodyH + 0.42 + bandH - 0.3, 0);
-      bucket.add(timberMat, apron);
-    }
-
-    // --- 飞檐 curved eave ---
-    //
-    // The roof must start ABOVE the balcony railing, not level with it.
-    //
-    // Both used the same `+0.34` offset, so on the four storeys that have a 平座
-    // the eave base sat at the railing's springing height and the 1.15 m railing
-    // passed straight through the roof — visible as thin rods poking out beside
-    // every balcony. The eave now clears the full railing height plus a gap.
-    const balconyRise = spec.hasBalcony ? 0.34 + 1.15 + 0.18 : 0;
-    const eaveBase = y + spec.bodyH + 0.42 + bandH + balconyRise;
-    const roofOpts = {
+    // -------------------------------------------------------------------------
+    // 4. 攒尖顶 pyramidal apex roof + 塔刹 finial
+    // -------------------------------------------------------------------------
+    const roofBase = y;
+    const apexOpts = {
       sides: 8,
-      eaveRadius: spec.eaveR,
-      ridgeRadius: wallR * 0.5,
-      roofHeight: STOREY_ROOF_HEIGHT,
-      thickness: spec.eaveThickness,
-      cornerLift: 0.24,
-      sag: 0.3,
-      radialSteps: 7,
-      center: new THREE.Vector3(0, eaveBase, 0),
-      eaveOverhang: 0.9,
+      eaveRadius: STOREY_SPECS[STOREYS - 1].eaveR + 0.5,
+      ridgeRadius: 1.15,
+      roofHeight: APEX_ROOF_HEIGHT,
+      thickness: 0.72,
+      cornerLift: 0.26,
+      sag: 0.32,
+      radialSteps: 8,
+      center: new THREE.Vector3(0, roofBase, 0),
+      eaveOverhang: 1.05,
     };
-    bucket.add(tileMat, curvedRoofGeometry(roofOpts));
-    bucket.add(bronzeMat, cornerRibsGeometry(roofOpts, 0.42));
-    // LED strip just under the eave edge: a thin ring following the eave radius.
-    {
-      const ring = new THREE.TorusGeometry(spec.eaveR * 0.985, 0.14, 6, 56);
-      ring.rotateX(Math.PI / 2);
-      ring.translate(0, eaveBase - spec.eaveThickness * 0.35, 0);
-      const strip = new THREE.Mesh(ring, stripMat);
-      strip.name = "leifeng-eave-strip";
-      root.add(strip);
-      stripMeshes.push(strip);
-    }
-    // Tile courses: concentric tile bands following the ROOF PROFILE.
-    //
-    // These used to be placed at fixed heights, independent of the roof surface —
-    // so at some radii they sat ABOVE it and stuck out through the eave as flat
-    // plates (visible from the near view as horizontal slabs beside the tower).
-    // They now take their height from the same profile function the roof uses, so
-    // they sit on the tiles where they belong.
-    for (let t = 0; t < 3; t++) {
-      const rt = spec.eaveR * (0.66 + t * 0.14);
-      // Follow the roof's own curve: y falls as radius grows, with the same
-      // `cornerLift`/`sag` character. Approximated by sampling the same power law
-      // the roof frames use (r = R * q^0.78 => q = (r/R)^(1/0.78)).
-      const eaveR = spec.eaveR + 1.25; // include the overhang, as roofFrames does
-      const frac = Math.min(1, rt / eaveR);
-      const q = Math.pow(frac, 1 / 0.78);
-      const lift = 0.62 * (eaveR - wallR * 0.5) * q * q;
-      const bell = Math.sin(Math.PI * q);
-      const sagDrop = -0.46 * STOREY_ROOF_HEIGHT * bell * bell * (1 - 0.35 * q);
-      const y = eaveBase + STOREY_ROOF_HEIGHT * (1 - q) + lift + sagDrop;
-      const bandGeo = polygonalWallGeometry(rt, 8, 0.1, 0.06);
-      bandGeo.translate(0, y + 0.05, 0);
-      bucket.add(warmTileMat, bandGeo);
-    }
-    // Eave fascia board, just INSIDE the tile edge.
-    //
-    // `polygonalWallGeometry` is a ring of flat faces at the given circumradius;
-    // at 0.98 * eaveR its chord apexes reached past the eave tip and appeared as
-    // thin rods sticking out beside the roof. The roof's outer radius is
-    // `eaveR + eaveOverhang`, and the fascia belongs a little inside that, on the
-    // steep part of the soffit.
-    const fasciaR = (spec.eaveR + roofOpts.eaveOverhang) * 0.9;
-    const fascia = polygonalWallGeometry(fasciaR, 8, 0.34, 0.26);
-    fascia.translate(0, eaveBase + 0.02, 0);
-    bucket.add(warmTileMat, fascia);
-    // Ridge cap closing the top of this storey's roof.
-    const cap = apexCapGeometry(wallR * 0.5, 0.55, 8);
-    cap.translate(0, eaveBase + STOREY_ROOF_HEIGHT - 0.2, 0);
-    bucket.add(tileMat, cap);
-
-    y += STOREY_STRIDE;
+    bucket.add(tileMat, curvedRoofGeometry(apexOpts));
+    bucket.add(bronzeMat, cornerRibsGeometry(apexOpts, 0.34));
+    // NOTE: no tile-course bands on the apex roof. The per-storey bands are computed
+    // from STOREY_ROOF_HEIGHT's profile; the apex is a different (taller) surface, so
+    // reusing that profile there put the bands above the tiles where they showed as
+    // loose plates. A single 攒尖 face plus its ribs is the right read up there.
+    bucket.add(tileMat, apexCapGeometry(1.0, 0.7, 8).translate(0, roofBase + APEX_ROOF_HEIGHT - 0.45, 0));
   }
 
-  // -------------------------------------------------------------------------
-  // 4. 攒尖顶 pyramidal apex roof + 塔刹 finial
-  // -------------------------------------------------------------------------
-  const roofBase = y;
-  const apexOpts = {
-    sides: 8,
-    eaveRadius: STOREY_SPECS[STOREYS - 1].eaveR + 0.5,
-    ridgeRadius: 1.15,
-    roofHeight: APEX_ROOF_HEIGHT,
-    thickness: 0.72,
-    cornerLift: 0.26,
-    sag: 0.32,
-    radialSteps: 8,
-    center: new THREE.Vector3(0, roofBase, 0),
-    eaveOverhang: 1.05,
-  };
-  bucket.add(tileMat, curvedRoofGeometry(apexOpts));
-  bucket.add(bronzeMat, cornerRibsGeometry(apexOpts, 0.34));
-  // NOTE: no tile-course bands on the apex roof. The per-storey bands are computed
-  // from STOREY_ROOF_HEIGHT's profile; the apex is a different (taller) surface, so
-  // reusing that profile there put the bands above the tiles where they showed as
-  // loose plates. A single 攒尖 face plus its ribs is the right read up there.
-  bucket.add(tileMat, apexCapGeometry(1.0, 0.7, 8).translate(0, roofBase + APEX_ROOF_HEIGHT - 0.45, 0));
-
   // --- 塔刹: lotus pedestal, nine 相轮 rings, 刹杆 mast, 宝珠, spire ---
-  let fy = roofBase + APEX_ROOF_HEIGHT;
+  let fy = ROOF_BASE_HEIGHT + APEX_ROOF_HEIGHT;
   const finialBase = fy;
 
   const lotus = new THREE.LatheGeometry(
@@ -771,6 +785,22 @@ export function buildLeifengPagoda(
   // 6. Flush the bucket into merged, shadow-casting meshes
   // -------------------------------------------------------------------------
   bucket.flushInto(root, "leifeng-");
+
+  if (facing) {
+    // Project in metres after merging so adjacent stair treads share one stone pattern.
+    for (const mesh of root.children) {
+      if (!(mesh instanceof THREE.Mesh) || mesh.material !== facing) continue;
+      const { position, normal } = mesh.geometry.attributes;
+      const uv = new THREE.BufferAttribute(new Float32Array(position.count * 2), 2);
+      for (let i = 0; i < position.count; i++) {
+        const top = Math.abs(normal.getY(i)) > 0.65;
+        const side = !top && Math.abs(normal.getX(i)) > Math.abs(normal.getZ(i));
+        uv.setXY(i, (side ? position.getZ(i) : position.getX(i)) / 2.5,
+          (top ? -position.getZ(i) : position.getY(i)) / 2.5);
+      }
+      mesh.geometry.setAttribute("uv", uv);
+    }
+  }
 
   const totalHeight = ROOF_BASE_HEIGHT + APEX_ROOF_HEIGHT + FINIAL_HEIGHT;
 

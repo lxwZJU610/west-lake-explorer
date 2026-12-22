@@ -75,6 +75,7 @@ export interface BuildingsResult {
 }
 
 export interface BuildingsOptions {
+  tower?: THREE.Group;
   /** Skip the two big pagodas (useful for the low quality tier). */
   skipPagodas?: boolean;
   /** Skip causeway furniture, which is many small merged meshes. */
@@ -254,7 +255,7 @@ export function buildBuildings(
   const leifengGroup = makeExportGroup("leifeng", "雷峰塔");
   group.add(leifengGroup);
   if (!opts.skipPagodas) {
-    const leifeng = buildLeifengPagoda(mats, terrain);
+    const leifeng = buildLeifengPagoda(mats, terrain, opts.tower);
     leifengGroup.add(leifeng.object);
     pagodaRoots.push(leifeng.object);
     pagodaStrips.push(...leifeng.strips);

@@ -34,6 +34,7 @@ import { distToPolyline } from "./core/geo";
 import { buildWater, type WaterResult } from "./water/Water";
 import { createPlanarReflection, REFLECTION_EXCLUDE_LAYER } from "./water/PlanarReflection";
 import { ATMOSPHERE, buildLighting, type LightingResult, type DaylightMode } from "./lighting/Lighting";
+import { loadDetails, detailTerrain } from "./scene/DetailAssets";
 import { buildBuildings, type BuildingsResult } from "./buildings/Buildings";
 import { buildVegetation, type VegetationResult } from "./vegetation/Vegetation";
 import {
@@ -604,6 +605,11 @@ function yieldToBrowser(): Promise<void> {
 async function buildWorld(manager: SceneManager, mats: MaterialLibrary): Promise<World> {
   const steps: { label: string; detail: string; run: () => void | Promise<void> }[] = [];
   const state: Partial<World> = {};
+  const loading = safeMode ? undefined : loadDetails().catch(error => {
+    console.warn("Using procedural scenery", error);
+    return undefined;
+  });
+  let details: Awaited<typeof loading>;
 
   steps.push({
     label: "构建地形与湖岸",
@@ -612,6 +618,13 @@ async function buildWorld(manager: SceneManager, mats: MaterialLibrary): Promise
       // `buildTerrain` is async now: it yields to the browser inside its longest vertex
       // loop so the page keeps painting instead of freezing for several seconds.
       const terrain = await buildTerrain(mats, tier.terrainSize, tier.terrainSegments);
+      details = await loading;
+      if (details) {
+        detailTerrain(terrain.group, details);
+        details.tower.traverse(o => {
+          if (o instanceof THREE.Mesh && o.material.name === "Tile") snowCover?.register(o.material, 1);
+        });
+      }
       state.terrain = terrain;
       manager.scene.add(terrain.group);
     },
@@ -641,6 +654,7 @@ async function buildWorld(manager: SceneManager, mats: MaterialLibrary): Promise
     detail: "雷峰塔、断桥、苏堤六桥、三潭印月石塔、湖心亭、保俶塔",
     run: () => {
       state.buildings = buildBuildings(mats, state.terrain!, {
+        tower: details?.tower,
         skipFurniture: tierName === "low",
       });
       manager.scene.add(state.buildings.group);
@@ -660,6 +674,7 @@ async function buildWorld(manager: SceneManager, mats: MaterialLibrary): Promise
       // between slices, so the page never blocks long enough to be treated
       // as unresponsive (which was causing the browser to reload the tab).
       const vegetation = await buildVegetation(mats, state.terrain!, {
+        grove: details?.grove,
         spread: tier.vegetationSpread,
         yieldEvery: 1,
         // Safe mode (/ ?safe=1) cuts the hill forest hard: it is the single

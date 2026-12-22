@@ -147,6 +147,7 @@ export const DEFAULT_BUDGET: VegetationBudget = {
 };
 
 export interface VegetationOptions {
+  grove?: THREE.Group;
   budget?: Partial<VegetationBudget>;
   /**
    * Scales the number of placement attempts (not just the instance caps). Used
@@ -938,7 +939,22 @@ export async function buildVegetation(
           DETAILED_TIER,
           { sway, height: geometry.height, castsShadow: spec.castsShadow }
         );
-        addMesh(`${spec.label}${variantTag}-trunk-near`, geometry.trunk, trunkMaterial, near, DETAILED_TIER, {
+        const source = spec.key === "willow" && options.grove?.getObjectByName("Willow" + v);
+        const willow = source instanceof THREE.Mesh ? source : undefined;
+        if (willow) {
+          // Match the generated crown's lean and height, including custom placement seeds.
+          const trunk = willow.geometry as THREE.BufferGeometry;
+          trunk.applyMatrix4(new THREE.Matrix4().set(
+            1, (geometry.crownX ?? 0) / 6, 0, 0,
+            0, (geometry.height - 3) / 6, 0, 0,
+            0, 0, 1, 0,
+            0, 0, 0, 1
+          ));
+          ownGeometry(trunk);
+          inst.ownMaterial(willow.material);
+        }
+        addMesh(`${spec.label}${variantTag}-trunk-near`, willow ? willow.geometry : geometry.trunk,
+          willow ? willow.material : trunkMaterial, near, DETAILED_TIER, {
           castsShadow: spec.castsShadow,
         });
         // Mid-range trunks and crowns must share one distance band.

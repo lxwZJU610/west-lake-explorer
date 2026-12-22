@@ -84,6 +84,7 @@ const BARK = {
 
 /** Foliage geometry handed to the renderer, split by channel and LOD. */
 export interface SpeciesGeometry {
+  crownX?: number;
   /** Leaf canopy, detailed LOD0 (alpha-tested foliage material). */
   canopy: THREE.BufferGeometry;
   /** Leaf canopy, cheap LOD1. */
@@ -470,7 +471,7 @@ export function buildWillow(seed = 101, variant: 0 | 1 = 0): SpeciesGeometry {
   // hanging strip of plastic, not a willow: the atlas leaves were stretched to
   // the ribbon width so a single "leaf" became ~0.2 m long.
   //
-  const strands = broad ? 36 : 32;
+  const strands = broad ? 102 : 88;
   for (let i = 0; i < strands; i++) {
     const a = (i / strands) * Math.PI * 2 + rng() * 0.4;
     const rimR = crownR * (0.5 + rng() * 0.55);
@@ -480,12 +481,12 @@ export function buildWillow(seed = 101, variant: 0 | 1 = 0): SpeciesGeometry {
     const dirX = Math.cos(a);
     const dirZ = Math.sin(a);
     const reach = 0.25 + rng() * 0.9;
-    const drop = 3.6 + rng() * 2.4;
+    const drop = 1.7 + rng() * 4.4;
 
     // Taper the hanging sprays along a continuous curve.
     addStrand(canopy, {
       x0: sx, y0: sy, z0: sz, dirX, dirZ, reach, drop,
-      width0: 0.14 + rng() * 0.09,
+      width0: 0.085 + rng() * 0.08,
       width1: 0.012,
       segments: 6,
       shade: 0.92,
@@ -518,6 +519,7 @@ export function buildWillow(seed = 101, variant: 0 | 1 = 0): SpeciesGeometry {
     trunk: finalise(trunk),
     trunkSimple: finalise(trunkSimple),
     far: finalise(farTree),
+    crownX,
     height: trunkH + 3.0,
     radius: crownR + 1.2,
   };
