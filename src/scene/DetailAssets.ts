@@ -133,7 +133,7 @@ export function detailTerrain(terrain: THREE.Group, assets: Awaited<ReturnType<t
   ground.normalScale.setScalar(0.48);
   ground.color.setRGB(5, 6.8, 8);
   const { position, normal } = basin.geometry.attributes;
-  fillHills(terrain, basin.geometry, ground.map!, occupied);
+  fillHills(terrain, basin.geometry, occupied);
   const matrices: THREE.Matrix4[] = [];
   const transform = new THREE.Object3D();
   let seed = 610;
@@ -157,9 +157,66 @@ export function detailTerrain(terrain: THREE.Group, assets: Awaited<ReturnType<t
   terrain.add(rocks);
 }
 
+// Bake shaded branch clusters once. The alpha silhouette survives mipmapping
+// because smaller leaves overlap a dense core, tapering towards each twig.
+function leafSpray() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 512;
+  const ctx = canvas.getContext("2d")!;
+  let seed = 713;
+  const rand = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  for (let i = 0; i < 235; i++) {
+    const angle = i * 2.4;
+    const r = 187 * Math.sqrt(rand()) * (0.86 + 0.13 * Math.cos(angle * 7));
+    const x = 256 + Math.cos(angle) * r, y = 262 + Math.sin(angle) * r;
+    const light = 69 + 36 * rand() + (256 - y) * 0.11;
+    for (let k = 0; k < 132; k++) {
+      const a = rand() * Math.PI * 2, d = 57 * Math.sqrt(rand());
+      const value = Math.floor(light + 39 * rand() - 0.51 * Math.sin(a) * d);
+      ctx.fillStyle = "rgb(" + value + "," + value + "," + (value + 5) + ")";
+      ctx.beginPath();
+      ctx.ellipse(x + Math.cos(a) * d, y + Math.sin(a) * d, 4 + 5 * rand(), 3 + 2 * rand(), a, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return map;
+}
+
+// Stagger the leaf fans around a central leader. Sloping upper fans close
+// gaps from aerial viewpoints while steep outer fans break the ridge line.
+function forestCrown() {
+  const xyz: number[] = [], normals: number[] = [], uv: number[] = [], colors: number[] = [], indices: number[] = [];
+  for (let i = 0; i < 15; i++) {
+    const angle = i * 2.4, x = Math.cos(angle), z = Math.sin(angle);
+    const reach = i < 8 ? 0.61 : i < 13 ? 0.32 : 0.05;
+    const y = 0.65 - reach * 1.2 + 0.16 * Math.sin(i * 5);
+    const tilt = i < 8 ? 0.28 : i < 13 ? 0.65 : 1.32;
+    const size = 0.68 + Math.cos(i * 7) * 0.12;
+    for (const [u, v] of [[-1,-1],[1,-1],[1,1],[-1,1]]) {
+      const radial = reach - v * Math.sin(tilt) * size;
+      xyz.push(x * radial - z * u * size, y + v * size * Math.cos(tilt), z * radial + x * u * size);
+      normals.push(x * Math.cos(tilt), Math.sin(tilt), z * Math.cos(tilt));
+      uv.push((u + 1) / 2, (v + 1) / 2);
+      const light = 0.77 + y * 0.42 + v * 0.31;
+      colors.push(light * (1 + 0.12 * v), light, light * (1 - 0.09 * v));
+    }
+    const n = i * 4;
+    indices.push(n, n + 2, n + 1, n, n + 3, n + 2);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(xyz, 3));
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  g.setIndex(indices);
+  return g;
+}
+
 // Fill the gaps between individual trees with a continuous upper canopy on steep hills.
 // Sampling triangles in proportion to their area keeps density independent of grid resolution.
-function fillHills(terrain: THREE.Group, basin: THREE.BufferGeometry, map: THREE.Texture, occupied?: Occupied) {
+function fillHills(terrain: THREE.Group, basin: THREE.BufferGeometry, occupied?: Occupied) {
   const index = basin.index;
   if (!index) return;
   const p = basin.attributes.position;
@@ -170,30 +227,23 @@ function fillHills(terrain: THREE.Group, basin: THREE.BufferGeometry, map: THREE
   const a = new THREE.Vector3(), b = a.clone(), c = a.clone();
   const tree = new THREE.Object3D();
   const tint = new THREE.Color();
-  // A low, irregular canopy with a dark skirt and overlapping, sunlit tips.
-  // Distort the shared shape per instance so neighbouring crowns never line up.
-  const crown = new THREE.SphereGeometry(1, 8, 4);
-  const { position, normal, uv } = crown.attributes;
-  const colors = new THREE.BufferAttribute(new Float32Array(position.count * 3), 3);
-  for (let i = 0; i < position.count; ++i) {
-    a.fromBufferAttribute(position, i);
-    const k = 0.44 + (a.y + 1) * 0.35;
-    colors.setXYZ(i, k * (1 + 0.14 * a.y), k, k * (1 - 0.17 * a.y));
-    normal.setXYZ(i, a.x * 0.8, a.y + 0.34, a.z * 0.8);
-    uv.setXY(i, uv.getX(i) * 52, uv.getY(i) * 26);
-    const lobe = Math.sin(a.x * 7 + a.z * 4) * Math.cos(a.z * 8 - a.y * 3);
-    position.setXYZ(i, a.x * (1 + lobe * 0.22), a.y + lobe * 0.27, a.z * (1 + lobe * 0.15));
-  }
-  crown.setAttribute("color", colors);
-  const material = new THREE.MeshStandardMaterial({ map, roughness: 1, vertexColors: true });
+  const crown = forestCrown();
+  const material = new THREE.MeshLambertMaterial({
+    map: leafSpray(), vertexColors: true, alphaTest: 0.32, side: THREE.DoubleSide,
+  });
+  crown.addEventListener("dispose", () => material.map?.dispose());
   material.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", `
+      #include <normal_fragment_begin>
+      vec3 up = mat3(viewMatrix) * vec3(0.0, 1.0, 0.0);
+      normal = normalize(mix(normal * faceDirection, up, 0.44));`);
     shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", `
       #include <begin_vertex>
       #ifdef USE_INSTANCING
         float phase = dot(instanceMatrix[3].xz, vec2(0.23, 0.19));
         float lobes = sin(phase + position.x * 6.4 + position.z * 3.8);
-        transformed.y += lobes * 0.19 + position.x * sin(phase) * 0.24;
-        transformed.xz *= 1.0 + 0.17 * cos(lobes * 2.7 + phase);
+        transformed.y += lobes * 0.11 + position.x * sin(phase) * 0.18;
+        transformed.xz *= 1.0 + 0.10 * cos(lobes * 2.7 + phase);
       #endif
     `);
   };
@@ -214,14 +264,14 @@ function fillHills(terrain: THREE.Group, basin: THREE.BufferGeometry, map: THREE
       tree.position.copy(a).addScaledVector(b, t * u).addScaledVector(c, t * (1 - u));
       const { x, y, z } = tree.position;
       const patch = Math.sin(x / 97 + z / 68) + Math.cos(z / 83 - x / 42);
-      const forestEdge = 20 + 6 * patch + 3 * Math.sin(x / 19 + z / 28);
-      if (occupied?.(x, z) || y < forestEdge || patch < -1.81 || Math.hypot(x - tower.x, z - tower.z) < 68) continue;
-      const radius = (4.7 + 4.5 * rand()) * (1 + 0.09 * patch);
+      const forestEdge = 15 + 4 * patch + 3 * Math.sin(x / 19 + z / 28);
+      if (occupied?.(x, z) || y < forestEdge || Math.hypot(x - tower.x, z - tower.z) < 68) continue;
+      const radius = (5.1 + 4.9 * rand()) * (1 + 0.055 * patch);
       tree.position.y += radius * 0.31;
       tree.scale.set(radius * 1.46, radius * (0.47 + rand() * 0.49), radius * 1.09);
       tree.rotation.set(rand() * 0.3, rand() * Math.PI * 2, rand() * 0.25);
-      tint.setRGB(0.43 + rand() * 0.2 + patch * 0.065, 0.89 + patch * 0.08, 0.43 + 0.035 * patch);
-      tint.multiplyScalar(0.69 + rand() * 0.49);
+      tint.setRGB(0.45 + rand() * 0.17 + patch * 0.05, 0.79 + patch * 0.05, 0.36 + 0.035 * patch);
+      tint.multiplyScalar(0.75 + rand() * 0.38);
       tiles.add(tree, tint);
     }
   }

@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 const path = "public/models/hangzhou.json";
 const files = process.argv.slice(2);
 const strata = { primary: 14, secondary: 11, tertiary: 8, trunk: 16, residential: 5, pedestrian: 5 };
+const samples = JSON.parse(readFileSync("data/cnbh.json", "utf8"));
 const anchors = new Map([
+  [28789916, ["杭州大厦A座", 103.6]], [543828802, ["友好饭店", 70]],
   [331537617, ["杭州大酒店", 112]], [586065223, ["环球中心", 170]],
   [1071415098, ["杭州中心", 130]], [513264350, ["来福士广场", 250]],
   [626838544, ["杭州国际会议中心", 85]]
@@ -50,6 +52,14 @@ function processWay({id, tags: t, geometry, nodes}, out) {
       else if (/apartments|residential/.test(t.building)) h = core && area > 600 ? 24 : 17;
       else if (/office|commercial|retail/.test(t.building)) h = core ? 28 : 17;
       else h = area < 300 ? 10 : area < 900 ? 15 : 20;
+      // CNBH smooths towers and small houses into the surrounding block.
+      // Constrain the adjustment to two storeys on ordinary urban buildings.
+      if (urban && area >= 300 && h >= 10 && h <= 30 && samples[id] != null) {
+        const median = samples[id];
+        assert.ok(Number.isFinite(median) && median >= 3 && median <= 320);
+        h += Math.max(-6, Math.min(6, (median - h) * 0.55));
+        source = "cnbh";
+      }
     }
   }
   out.buildings.push([id,anchors.get(id)?.[0] || name, t.building || "part",Math.round(h*10)/10,source,line]);
@@ -57,7 +67,7 @@ function processWay({id, tags: t, geometry, nodes}, out) {
 
 if (files.length) {
   assert.equal(files.length,3);
-  const out = { attribution:"© OpenStreetMap contributors, ODbL 1.0", dates:[], buildings:[],roads:[] };
+  const out = { attribution:"© OpenStreetMap contributors, ODbL 1.0", heightInput:"Wu (2022), CNBH-10m 2020, doi:10.5281/zenodo.7064268, CC BY 4.0, blended", dates:[], buildings:[],roads:[] };
   const seen = new Set();
   for (const file of files) {
     const data=JSON.parse(readFileSync(file,"utf8"));
@@ -79,6 +89,8 @@ for (const row of [...data.buildings,...data.roads]) {
   ids.add(id);
   if (row.length===6) {
     assert.ok(coords.length>=6);
+    if (row[4] === "cnbh") assert.ok(samples[id] && height >= 4 && height <= 36);
+    if (anchors.has(id)) assert.equal(height, anchors.get(id)[1]);
     counts[row[4]]=(counts[row[4]]||0)+1;
   }
 }

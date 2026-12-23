@@ -14,27 +14,55 @@ export async function loadCity(): Promise<CityData> {
 }
 
 // Window bays are baked once so distant glass and masonry filter into the skyline.
-function facadeMap(glass: boolean) {
+type Facade = "plaster" | "glass" | "balcony" | "shop";
+
+function facadeMap(style: Facade) {
+  const glass = style === "glass", shop = style === "shop";
   const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 512;
+  canvas.width = canvas.height = 1024;
   const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = glass ? "#98a8ae" : "#e2ded4";
-  ctx.fillRect(0, 0, 512, 512);
+  const rect = (color: string, x: number, y: number, w: number, h: number) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+  };
+  rect(glass ? "#91a2a8" : shop ? "#a19e94" : "#ebe7df", 0, 0, 1024, 1024);
   for (let i = 0; i < 16; i++) {
-    const y = i * 32;
-    ctx.fillStyle = glass ? "#647882" : "#bbb6aa";
-    ctx.fillRect(0, y, 512, 3);
     for (let j = 0; j < 16; j++) {
-      const x = j * 32;
-      const tone = (i * 37 + j * 53 + i * j) % 36;
-      ctx.fillStyle = "rgb(" + (90 + tone) + "," + (111 + tone) + "," + (125 + tone) + ")";
-      ctx.fillRect(x + (glass ? 1 : 6), y + 5, glass ? 30 : 20, glass ? 26 : 17);
-      ctx.fillStyle = "rgba(255,255,255,0.4)";
-      ctx.fillRect(x + 15, y + 5, 1, glass ? 26 : 17);
+      const x = j * 64, y = i * 64;
+      const pattern = (i * 37 + j * 53 + i * j * 13) % 97;
+      const balcony = style === "balcony" && j % 4 < 2;
+      const pad = glass ? 1 : shop ? 4 : balcony ? 5 : j % 5 === 0 ? 17 : 9;
+      const top = y + (glass ? 3 : 9), width = 64 - pad * 2;
+      const height = glass ? 52 : shop ? 54 : balcony ? 43 : 34;
+      const pane = ctx.createLinearGradient(0, top, 0, top + height);
+      pane.addColorStop(0, glass ? "#a6bcc5" : "#43505a");
+      pane.addColorStop(1, glass ? "#516875" : "#819099");
+      rect("#47494a", x + pad - 1, top - 2, width + 2, height + 4);
+      ctx.fillStyle = pane;
+      ctx.fillRect(x + pad, top, width, height);
+      rect("rgba(22,32,41,0.23)", x + pad, top, width, height * (pattern / 97));
+      if (pattern < 28 && !shop) {
+        rect("rgba(225,216,193,0.53)", x + pad, top, width, 4 + pattern);
+      }
+      rect("#bcbfba", x + 31, top, 2, height);
+      rect("rgba(25,23,19,0.26)", x, y, 64, glass ? 3 : 6);
+      if (balcony) {
+        rect("#8f9391", x, y + 40, 64, 2);
+        for (let k = 2; k < 64; k += 8) rect("#676e71", x + k, y + 42, 1, 12);
+        rect("#faf5e8", x, y + 54, 64, 6);
+        rect("#777368", x, y + 60, 64, 4);
+      } else if (shop) {
+        rect(j % 6 < 3 ? "#594b43" : "#343f41", x, y, 64, 12);
+        rect("#d7c6a4", x, y + 12, 64, 2);
+      } else if (!glass) {
+        rect("#f9f6ed", x + pad - 3, top + height, width + 6, 3);
+        rect("#afa698", x + pad - 3, top + height + 3, width + 6, 2);
+      }
     }
   }
   const map = new THREE.CanvasTexture(canvas);
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = 4;
   map.colorSpace = THREE.SRGBColorSpace;
   return map;
 }
@@ -45,17 +73,19 @@ class Batch {
   colors: number[] = [];
   uv: number[] = [];
   indices: number[] = [];
+  bayWidth = 3;
+  storey = 3.5;
 
   vertex(p: P, height: number, tint: THREE.Color, u = 0, v = 0, shade = 1) {
     this.xyz.push(p.x, height, p.y);
     this.colors.push(tint.r * shade, tint.g * shade, tint.b * shade);
-    this.uv.push(u / 48, v / 56);
+    this.uv.push(u / 48, v / (16 * this.storey));
   }
 
   quad(a: P, b: P, c: P, d: P, ya: number, yb: number, yc: number, yd: number,
        tint: THREE.Color, v = 0, wall = false) {
     const start = this.xyz.length / 3;
-    const length = wall ? Math.max(1, Math.round(a.distanceTo(b) / 3)) * 3 : a.distanceTo(b);
+    const length = wall ? Math.max(1, Math.round(a.distanceTo(b) / this.bayWidth)) * 3 : a.distanceTo(b);
     const shade = wall && !v ? 0.57 : 1;
     this.vertex(a, ya, tint, 0, v, shade);
     this.vertex(b, yb, tint, length, v, shade);
@@ -149,6 +179,10 @@ function landmark(id: number, center: P, base: number, height: number, glass: Ba
     }
     solid.roof(last, base + height, tint);
   };
+  if (id === 28789916) {
+    tower(4, -2, 26, 32, 19);
+    return 26;
+  }
   if (id === 513264350) {
     tower(-23, -46, 60, 37, 28, 1.45);
     tower(24, 45, 60, 37, 28, -1.45);
@@ -179,7 +213,7 @@ export function buildCity(terrain: TerrainResult, data: CityData) {
   const batches = (x: number, z: number) => {
     const key = Math.floor(x / 1600) + "," + Math.floor(z / 1600);
     let tile = tiles.get(key);
-    if (!tile) tiles.set(key, tile = [new Batch(), new Batch(), new Batch()]);
+    if (!tile) tiles.set(key, tile = Array.from({ length: 5 }, () => new Batch()));
     return tile;
   };
   const box = new THREE.Box2();
@@ -200,7 +234,9 @@ export function buildCity(terrain: TerrainResult, data: CityData) {
     if (!THREE.ShapeUtils.isClockWise(ring)) ring.reverse();
     const base = ground.heightAt(x, z);
     if (!Number.isFinite(base)) continue;
-    const [stone, glass, solid] = batches(x, z);
+    const [stone, glass, solid, flats, shops] = batches(x, z);
+    glass.bayWidth = 2.3 + (id % 5) * 0.31;
+    glass.storey = 3.65;
     const h = source === "reference" ? landmark(id, center, base, height, glass, solid) : height;
     const glazed = h > 65 || kind === "office" || (h > 21 && id % 5 === 0);
     tint.setHex(glazed ? (id % 2 ? 0xc9dce4 : 0x9db4bf) : palette[id % palette.length]);
@@ -217,7 +253,44 @@ export function buildCity(terrain: TerrainResult, data: CityData) {
     const penthouse = regular && h > 17 && source !== "reference" && Math.min(size.x, size.y) > 16 && id % 3 !== 0;
     const rise = pitched ? Math.min(2.4, h * 0.19) : penthouse ? 2.8 : 0;
     const eave = base + h - rise;
-    join(glazed ? glass : stone, ring, ring, floor - 1.2, eave, tint);
+    const residential = /apartments|residential/.test(kind) || (kind === "yes" && id % 3 === 0);
+    const walls = glazed ? glass : residential ? flats : stone;
+    const podium = !residential && h >= 12 && x > 1250 && Math.abs(z) < 3350;
+    const lower = podium ? base + 4.2 : floor - 1.2;
+    walls.bayWidth = (glazed ? 2.2 : 2.8) + (id % 7) * 0.32;
+    const storey = residential ? 3.05 : 3.4 + (id % 5) * 0.22;
+    walls.storey = (eave - lower) / Math.max(1, Math.round((eave - lower) / storey));
+    if (podium) {
+      shops.storey = lower - floor + 1.2;
+      join(shops, ring, ring, floor - 1.2, lower, tint);
+    }
+    if (id === 543828802) {
+      // The rooftop revolving restaurant projects beyond the hotel shaft.
+      const shaft = ring.map(p => p.clone().lerp(center, 0.18));
+      join(stone, shaft, shaft, lower, eave - 6, tint);
+      join(solid, shaft, ring, eave - 6, eave - 5, roof);
+      join(glass, ring, ring, eave - 5, eave - 1, tint);
+      join(solid, ring, ring, eave - 1, eave, tint);
+    } else {
+      join(walls, ring, ring, lower, eave, tint);
+      // Projecting coping and shop awnings break up long, flat elevations.
+      if (x > 1150 && x < 3200 && !pitched && Math.abs(z) < 3200) {
+        const trim = tint.clone().multiplyScalar(id % 3 ? 0.78 : 0.45);
+        for (let i = 0; i < ring.length; i++) {
+          const a = ring[i], b = ring[(i + 1) % ring.length];
+          if (a.distanceTo(b) < 8) continue;
+          const outward = new THREE.Vector2(a.y - b.y, b.x - a.x).normalize();
+          const ledge = (y: number, depth: number, thickness: number) => {
+            const c = b.clone().addScaledVector(outward, depth);
+            const d = a.clone().addScaledVector(outward, depth);
+            solid.quad(a, b, c, d, y, y, y, y, trim);
+            solid.quad(d, c, c, d, y - thickness, y - thickness, y, y, trim);
+          };
+          ledge(eave, 0.38, 0.46);
+          if (podium) ledge(lower, 1.4, 0.38);
+        }
+      }
+    }
     if (!pitched) solid.roof(ring, eave, roof);
     if (rise) {
       const centroid = ring.reduce((sum, p) => sum.add(p), new THREE.Vector2()).divideScalar(ring.length);
@@ -285,10 +358,20 @@ export function buildCity(terrain: TerrainResult, data: CityData) {
       }
     }
   }
-  const materials = [facadeMap(false), facadeMap(true), null].map(map =>
+  const maps = [facadeMap("plaster"), facadeMap("glass"), null, facadeMap("balcony"), facadeMap("shop")];
+  const materials = maps.map(map =>
     new THREE.MeshLambertMaterial({ map, vertexColors: true, side: THREE.DoubleSide }));
+  // Approximate broad sky reflections on curtain walls without a second render pass.
+  materials[1].onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", `
+      vec3 reflected = inverseTransformDirection(reflect(-normalize(vViewPosition), normal), viewMatrix);
+      float sky = smoothstep(-0.08, 0.36, reflected.y);
+      float bands = sin(reflected.x * 13.0 + reflected.z * 7.0 + reflected.y * 16.0);
+      outgoingLight += diffuseColor.rgb * (0.14 + sky * (0.68 + 0.16 * bands));
+      #include <opaque_fragment>`);
+  };
   for (const tile of tiles.values()) {
-    tile.forEach((batch, i) => batch.flush(city, ["city-masonry","city-glass","city-streets-roofs"][i], materials[i]));
+    tile.forEach((batch, i) => batch.flush(city, ["city-masonry","city-glass","city-streets-roofs","city-balconies","city-shops"][i], materials[i]));
   }
   terrain.avenueTrees = avenues.filter(p => !land.occupied(p.x, p.y)).map(p => [p.x, p.y]);
   // Fade lawn into muted paving near dense blocks. Retain the original

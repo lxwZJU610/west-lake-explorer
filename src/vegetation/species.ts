@@ -538,8 +538,8 @@ function branchCrown(m: MeshData, seed: number, x: number, y: number,
       segments: far ? 5 : 7, rings: far ? 2 : 3, lumpiness: 0.42,
       seed: seed + i * 31, shade,
     });
-    if (!far) addLeafCards(m, {
-      count: 8, radius: r * 1.1, height: depth * 0.54, cardSize: r * 0.55,
+    addLeafCards(m, {
+      count: far ? 4 : 8, radius: r * 1.1, height: depth * 0.54, cardSize: r * (far ? 0.8 : 0.55),
       centre: [cx, cy, cz], seed: seed + 18 + i, shade: shade * 1.2,
     });
   }

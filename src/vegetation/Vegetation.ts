@@ -603,7 +603,7 @@ export async function buildVegetation(
         const [ax, az] = ring[i - 1], [bx, bz] = ring[i];
         const dx = bx - ax, dz = bz - az;
         const length = Math.hypot(dx, dz);
-        for (; distance < length; distance += 8 + random() * 6) {
+        for (; distance < length; distance += 6 + random() * 5) {
           const x = ax + dx * distance / length, z = az + dz * distance / length;
           if (x < 1050 && z > -1250) continue;
           const offset = (6 + random() * 6) / length;
@@ -614,7 +614,8 @@ export async function buildVegetation(
             const h = ground.heightAt(u, v);
             if (!Number.isFinite(h) || h < 0.35) continue;
             addInstance(slotFor(spec.key, anyVariant(spec)), variantCap(spec), u, v, {
-              baseHeight: h, yaw: random() * Math.PI * 2, scale: 0.94 + random() * 0.48,
+              baseHeight: h, yaw: random() * Math.PI * 2, scale: 1.28 + random() * 0.65,
+              scaleY: 1.05 + random() * 0.42,
               tint: tintFor(random, 0.86, 1.16),
             }, -0.08, 0, true);
             break;
