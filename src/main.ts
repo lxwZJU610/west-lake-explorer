@@ -34,6 +34,7 @@ import { distToPolyline } from "./core/geo";
 import { buildWater, type WaterResult } from "./water/Water";
 import { createPlanarReflection, REFLECTION_EXCLUDE_LAYER } from "./water/PlanarReflection";
 import { ATMOSPHERE, buildLighting, type LightingResult, type DaylightMode } from "./lighting/Lighting";
+import { buildCity, loadCity } from "./scene/Hangzhou";
 import { loadDetails, detailTerrain } from "./scene/DetailAssets";
 import { buildBuildings, type BuildingsResult } from "./buildings/Buildings";
 import { buildVegetation, type VegetationResult } from "./vegetation/Vegetation";
@@ -605,6 +606,10 @@ function yieldToBrowser(): Promise<void> {
 async function buildWorld(manager: SceneManager, mats: MaterialLibrary): Promise<World> {
   const steps: { label: string; detail: string; run: () => void | Promise<void> }[] = [];
   const state: Partial<World> = {};
+  const cityData = safeMode ? undefined : loadCity().catch(error => {
+    console.warn("Hangzhou data unavailable", error);
+    return undefined;
+  });
   const loading = safeMode ? undefined : loadDetails().catch(error => {
     console.warn("Using procedural scenery", error);
     return undefined;
@@ -618,9 +623,11 @@ async function buildWorld(manager: SceneManager, mats: MaterialLibrary): Promise
       // `buildTerrain` is async now: it yields to the browser inside its longest vertex
       // loop so the page keeps painting instead of freezing for several seconds.
       const terrain = await buildTerrain(mats, tier.terrainSize, tier.terrainSegments);
+      const city = await cityData;
+      if (city) buildCity(terrain, city);
       details = await loading;
       if (details) {
-        detailTerrain(terrain.group, details);
+        detailTerrain(terrain.group, details, terrain.urbanAt);
         details.tower.traverse(o => {
           if (o instanceof THREE.Mesh && o.material.name === "Tile") snowCover?.register(o.material, 1);
         });
@@ -771,7 +778,7 @@ function showView(view: typeof HOME_VIEW, immediate = false): void {
   ui.setActivePoi(null);
   ui.setPoiInfo(null);
   labels?.setActive(null);
-  rig.flyToView(view.position, view.target, immediate ? 1 : 1500);
+  rig.flyToView(view.position, view.target, immediate ? 1 : 1500, view.fov);
   envPanel?.sync();
 }
 
@@ -1151,7 +1158,7 @@ async function boot(): Promise<void> {
   // exists so we can use its own API rather than poking at DOM classes here.
   ui = new UIController({
     pois: POIS,
-    presets: CAMERA_PRESETS,
+    presets: CAMERA_PRESETS.filter(p => p.id !== "hangzhou-skyline" || world?.terrain.urbanAt),
     exportables: world.buildings.exportables.map((e) => ({ id: e.id, label: e.label })),
     callbacks: {
       onSelectPoi: (id) => selectPoi(id),

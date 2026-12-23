@@ -497,22 +497,13 @@ export function buildWillow(seed = 101, variant: 0 | 1 = 0): SpeciesGeometry {
   }
 
   // --- cheap LODs --------------------------------------------------------
-  const canopySimple = makeWillowCanopy(seed + 977, crownX, trunkH, crownR, 12, 4);
+  const canopySimple = makeWillowCanopy(seed + 977, crownX, trunkH, crownR, 26, 3);
   const trunkSimple = makeTrunkSimple(seed + 331, trunkH, crownX, 0.42, 5);
   const farTree = createMeshData();
   barkOn("willow", 0.95);
   addTrunk(farTree, { y0: -0.4, y1: trunkH, r0: 0.3, r1: 0.14, sides: 4 });
   leafOn(LEAF_COLOUR.willow, 1.08);
-  addBlob(farTree, {
-    radius: crownR * 1.02,
-    height: crownR * 0.66,
-    segments: 5,
-    rings: 3,
-    lumpiness: 0.36,
-    seed: seed + 3,
-    x: crownX,
-    y: trunkH + 1.55,
-  });
+  branchCrown(farTree, seed + 977, crownX, trunkH + 1.52, crownR, crownR * 0.85, true);
 
   return {
     canopy: finalise(canopy),
@@ -527,6 +518,33 @@ export function buildWillow(seed = 101, variant: 0 | 1 = 0): SpeciesGeometry {
 }
 
 /** LOD1 willow canopy: the same silhouette from one blob and fewer strands. */
+// Keep the same branch directions at both distances. The outer leaf sprays
+// interrupt the silhouette while the smaller inner lobes shade the crown.
+function branchCrown(m: MeshData, seed: number, x: number, y: number,
+                     radius: number, depth: number, far = false) {
+  const rng = makeRng(seed);
+  const phase = rng() * Math.PI * 2;
+  const count = far ? 4 : 7;
+  for (let i = 0; i < count; i++) {
+    const angle = phase + i * 2.4;
+    const reach = i ? 0.4 + rng() * 0.34 : 0;
+    const r = radius * (i ? 0.39 + rng() * 0.21 : 0.62);
+    const cx = x + Math.cos(angle) * reach * radius;
+    const cy = y + (0.51 - reach + rng() * 0.24) * depth;
+    const cz = Math.sin(angle) * reach * radius;
+    const shade = 1.14 - reach * 0.36;
+    addBlob(m, {
+      x: cx, y: cy, z: cz, radius: r, height: depth * r / radius,
+      segments: far ? 5 : 7, rings: far ? 2 : 3, lumpiness: 0.42,
+      seed: seed + i * 31, shade,
+    });
+    if (!far) addLeafCards(m, {
+      count: 8, radius: r * 1.1, height: depth * 0.54, cardSize: r * 0.55,
+      centre: [cx, cy, cz], seed: seed + 18 + i, shade: shade * 1.2,
+    });
+  }
+}
+
 function makeWillowCanopy(
   seed: number,
   crownX: number,
@@ -538,48 +556,7 @@ function makeWillowCanopy(
   const rng = makeRng(seed);
   const m = createMeshData();
   leafOn(LEAF_COLOUR.willow, 1.0);
-  // LOD1 CROWN — AND THE REASON THE 苏堤 VIEW LOOKED LIKE GEOMETRIC BLOCKS.
-  //
-  // This mesh is what the `-mid` tier draws, and `-mid` is what is actually on screen
-  // for the whole causeway walk: measuring the visible InstancedMeshes at that viewpoint
-  // showed only `柳树-mid`, `松树-mid`, `阔叶乔木-mid` etc. — NO `-canopy-near` at all.
-  // I had spent several attempts tuning the detailed crown's leaf cards, which that
-  // view never draws.
-  //
-  // And this replacement crown is a bare 6x4 lumpy ellipsoid: `segments: 6` with
-  // `rings: segs` (=4 from the call site), no leaf cards, no strand detail. At 6
-  // segments around the circumference the silhouette is literally a hexagonal prism of
-  // a ball, and it carries the entire crown outline because there is nothing else.
-  //
-  // Raising the segment count is the single highest-value change available here: this
-  // mesh draws ~1400 willow instances at 26 triangles each; 12x6 costs about 2x that,
-  // which is affordable precisely BECAUSE the per-instance culling added in this stage
-  // keeps the live count bounded.
-  addBlob(m, {
-    radius: crownR * 0.98,
-    height: crownR * 0.64,
-    segments: 12,
-    rings: Math.max(segs, 6),
-    lumpiness: 0.44,
-    seed: seed + 5,
-    shade: 1.0,
-    x: crownX,
-    y: trunkH + 1.7,
-  });
-  // A second, offset lobe so the crown is not a single ellipsoid: real willow crowns are
-  // asymmetric, and two overlapping masses read as a canopy rather than as a ball.
-  addBlob(m, {
-    radius: crownR * 0.62,
-    height: crownR * 0.44,
-    segments: 10,
-    rings: 5,
-    lumpiness: 0.5,
-    seed: seed + 157,
-    shade: 0.92,
-    x: crownX + crownR * 0.34,
-    y: trunkH + 1.95,
-    z: crownR * 0.22,
-  });
+  branchCrown(m, seed, crownX, trunkH + 1.52, crownR, crownR * 0.85);
   for (let i = 0; i < strands; i++) {
     const a = (i / strands) * Math.PI * 2 + rng() * 0.6;
     const rimR = crownR * (0.6 + rng() * 0.45);
@@ -590,10 +567,10 @@ function makeWillowCanopy(
       dirX: Math.cos(a),
       dirZ: Math.sin(a),
       reach: 0.3 + rng() * 0.6,
-      drop: 4.2 + rng() * 1.6,
-      width0: 0.26,
-      width1: 0.11,
-      segments: 2,
+      drop: 1.9 + rng() * 3.75,
+      width0: 0.17,
+      width1: 0.045,
+      segments: segs,
       shade: 1.0,
       shadeTip: 0.84,
       fold: 0.35,
@@ -708,42 +685,14 @@ export function buildPeach(seed = 211): SpeciesGeometry {
 
   const canopySimple = createMeshData();
   leafOn(LEAF_COLOUR.peach, 1.0);
-  // LOD1 carries the crown outline at causeway distance, so 12x6 rather than a 6x3 ball
-  // (see the note in makeWillowCanopy: the -mid tier is what the deck view actually draws).
-  addBlob(canopySimple, {
-    radius: crownR,
-    height: crownR * 0.42,
-    segments: 12,
-    rings: 6,
-    lumpiness: 0.44,
-    seed: seed + 13,
-    y: trunkH + 1.0,
-  });
-  leafOn(LEAF_COLOUR.blossom, 1.06);
-  addBlob(canopySimple, {
-    radius: crownR * 0.9,
-    height: crownR * 0.22,
-    segments: 10,
-    rings: 4,
-    lumpiness: 0.5,
-    seed: seed + 29,
-    y: trunkH + 1.3,
-  });
+  branchCrown(canopySimple, seed, 0, trunkH + 1, crownR, crownR * 0.6);
   const trunkSimple = makeSimpleTrunk(seed + 71, trunkH, 0.2, 0.11, 4, "peach");
 
   const farTree = createMeshData();
   barkOn("peach", 0.96);
   addTrunk(farTree, { y0: -0.25, y1: trunkH, r0: 0.19, r1: 0.1, sides: 3 });
-  leafOn(LEAF_COLOUR.blossom, 1.1);
-  addBlob(farTree, {
-    radius: crownR * 1.12,
-    height: crownR * 0.55,
-    segments: 5,
-    rings: 3,
-    lumpiness: 0.5,
-    seed: seed + 13,
-    y: trunkH + 1.1,
-  });
+  leafOn(LEAF_COLOUR.peach, 1.08);
+  branchCrown(farTree, seed, 0, trunkH + 1, crownR, crownR * 0.6, true);
 
   return {
     canopy: finalise(canopy),
@@ -886,39 +835,15 @@ export function buildPine(seed = 307, variant: 0 | 1 = 0): SpeciesGeometry {
   barkOn("pine", 0.96);
   addTrunk(farTree, { y0: -0.35, y1: trunkH, r0: 0.3, r1: 0.1, sides: 3 });
   leafOn(LEAF_COLOUR.pine, 1.12);
-  for (let t = 0; t < 2; t++) {
+  for (let t = 0; t < 5; t++) {
+    const f = t / 4;
+    const a = phase + t * 2.4;
+    const reach = (1 - f) * 1.32;
+    const x = Math.cos(a) * reach, z = Math.sin(a) * reach;
+    const y = baseY + spanY * (0.16 + 0.91 * f);
     addBlob(farTree, {
-      radius: 3.4 - 1.5 * t,
-      height: (3.4 - 1.5 * t) * 0.34,
-      segments: 5,
-      rings: 2,
-      lumpiness: 0.36,
-      seed: seed + t * 31,
-      y: baseY + spanY * (0.18 + 0.56 * t),
-    });
-  }
-  addBlob(farTree, {
-    radius: 0.9,
-    height: 1.8,
-    segments: 4,
-    rings: 2,
-    lumpiness: 0.2,
-    seed: seed + 19,
-    y: trunkH + 0.4,
-  });
-  // Far mesh: LARGER, FEWER cards. At this distance the cards are what make the
-  // silhouette ragged; the blobs underneath only provide the fill.
-  leafOn(LEAF_COLOUR.pine, 1.34);
-  for (let t = 0; t < 2; t++) {
-    addLeafCards(farTree, {
-      count: 18,
-      radius: 3.4 - 1.5 * t,
-      height: (3.4 - 1.5 * t) * 0.4,
-      cardSize: 1.0,
-      centre: [0, baseY + spanY * (0.18 + 0.56 * t), 0],
-      seed: seed + 71 + t * 9,
-      depth: 0.3,
-      flatten: 1.8,
+      x, y, z, radius: 2.1 - f, height: 1.15, segments: 5, rings: 2,
+      lumpiness: 0.48, seed: seed + t * 31, shade: 0.84 + 0.3 * f,
     });
   }
 
@@ -1030,45 +955,14 @@ export function buildBroadleaf(seed = 419, variant: 0 | 1 = 0): SpeciesGeometry 
 
   const canopySimple = createMeshData();
   leafOn(LEAF_COLOUR.broadleaf, 1.0);
-  for (let i = 0; i < 2; i++) {
-    addBlob(canopySimple, {
-      radius: crownR * (0.9 - 0.15 * i),
-      height: crownR * (0.62 - 0.1 * i),
-      segments: 12,
-      rings: 6,
-      lumpiness: 0.4,
-      seed: seed + i * 37,
-      x: (i === 0 ? 0 : crownR * 0.3),
-      y: trunkH + 0.9 + i * 0.3,
-      z: i === 0 ? 0 : -crownR * 0.2,
-    });
-  }
+  branchCrown(canopySimple, seed, 0, trunkH + 1.05, crownR, crownR * 0.86);
   const trunkSimple = makeSimpleTrunk(seed + 61, trunkH * 0.75, 0.34, 0.2, 4, "broadleaf");
 
   const farTree = createMeshData();
   barkOn("broadleaf", 0.96);
   addTrunk(farTree, { y0: -0.35, y1: trunkH * 0.8, r0: 0.28, r1: 0.16, sides: 3 });
   leafOn(LEAF_COLOUR.broadleaf, 1.1);
-  addBlob(farTree, {
-    radius: crownR * 1.05,
-    height: crownR * 0.86,
-    segments: 5,
-    rings: 3,
-    lumpiness: 0.44,
-    seed: seed + 37,
-    y: trunkH + 0.9,
-  });
-  addBlob(farTree, {
-    radius: crownR * 0.6,
-    height: crownR * 0.5,
-    segments: 4,
-    rings: 2,
-    lumpiness: 0.44,
-    seed: seed + 53,
-    x: crownR * 0.5,
-    y: trunkH + 1.5,
-    z: -crownR * 0.4,
-  });
+  branchCrown(farTree, seed, 0, trunkH + 1.05, crownR, crownR * 0.86, true);
 
   return {
     canopy: finalise(canopy),

@@ -441,6 +441,7 @@ export async function buildVegetation(
     useSampledHeight = false
   ): boolean {
     if (slot.matrices.length >= cap) return false;
+    if (!opts.surface && terrain.urbanAt?.(x, z)) return false;
 
     // Distance to the bank alone cannot distinguish the two sides of it.
     if (!opts.surface && fastInside(x, z) && terrain.isWaterAt(x, z)) {
@@ -584,6 +585,37 @@ export async function buildVegetation(
   await shouldYield();
 
   phaseRng = rngShore;
+  if (terrain.urbanAt) {
+    // Follow the mapped bank on its dry side, leaving gaps at paths and buildings.
+    const random = makeRng(seedBase + 109);
+    const broadleaf = TREE_SPECS.find(s => s.key === "broadleaf")!;
+    for (const ring of terrain.outerRings) {
+      let distance = 6;
+      for (let i = 1; i < ring.length; i++) {
+        const [ax, az] = ring[i - 1], [bx, bz] = ring[i];
+        const dx = bx - ax, dz = bz - az;
+        const length = Math.hypot(dx, dz);
+        for (; distance < length; distance += 8 + random() * 6) {
+          const x = ax + dx * distance / length, z = az + dz * distance / length;
+          if (x < 1050 && z > -1250) continue;
+          const offset = (6 + random() * 6) / length;
+          for (const side of [offset, -offset]) {
+            const u = x - side * dz, v = z + side * dx;
+            if (terrain.lakeInsideAt(u, v) || nearCauseway(u, v)) continue;
+            const spec = random() < 0.22 ? TREE_SPECS[0] : broadleaf;
+            const h = ground.heightAt(u, v);
+            if (!Number.isFinite(h) || h < 0.35) continue;
+            addInstance(slotFor(spec.key, anyVariant(spec)), variantCap(spec), u, v, {
+              baseHeight: h, yaw: random() * Math.PI * 2, scale: 0.94 + random() * 0.48,
+              tint: tintFor(random, 0.86, 1.16),
+            }, -0.08, 0, true);
+            break;
+          }
+        }
+        distance -= length;
+      }
+    }
+  }
   await timed("lakeShore", () => plantLakeShore());
   await shouldYield();
 

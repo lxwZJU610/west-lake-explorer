@@ -200,6 +200,7 @@ export interface TerrainResult {
    * so audits can distinguish a seam vertex (distance ≈ 0, intentionally pinned below
    * the water plane) from land that genuinely dipped under water inland.
    */
+  urbanAt?: (x: number, z: number) => boolean;
   shoreDistanceAt: (x: number, z: number) => number;
   /**
    * Rasterised water test (~7 m cells). Same shoreline data, but O(1): use it in
@@ -2200,6 +2201,7 @@ export async function buildTerrain(
     if (parts.deck) {
       const deckMesh = new THREE.Mesh(parts.deck, mats.paving());
       deckMesh.name = `causeway-${spec.key}`;
+      deckMesh.userData.pavedWidth = walkWidth;
       deckMesh.receiveShadow = true;
       deckMesh.castShadow = true;
       group.add(deckMesh);
@@ -2325,21 +2327,6 @@ export async function buildTerrain(
   };
 
   // -------------------------------------------------------------------------
-  // Distant city silhouette (phase-four brief §二.2).
-  //
-  // Hangzhou surrounds the lake on its north and east sides; the hills run south and west.
-  // The scene had hills only, so looking east gave a bare green ridge — not what the place
-  // looks like. This adds a sparse, fog-dissolved block skyline beyond 1.5 km.
-  // -------------------------------------------------------------------------
-  // DISTANT CITY: INTENTIONALLY NOT BUILT.
-  //
-  // A procedural block skyline was tried (see CitySilhouette.ts) and removed: at 1.5-4 km the
-  // blocks always read as loose white cubes on the hillsides, because a box has a flat top and
-  // a hard edge that the eye picks out immediately. Doing this properly needs real building
-  // footprints from GIS data, and the brief explicitly prefers a credible far view over a lot
-  // of crude placeholder geometry. The wooded ridges plus the atmospheric falloff already give
-  // a natural horizon, which is the honest state for this dataset.
-
   __mark("tail");
   return {
     group,

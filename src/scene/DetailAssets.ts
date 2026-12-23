@@ -16,6 +16,7 @@ async function loadMaps(surface: string): Promise<Maps> {
       const t = await loader.loadAsync("./textures/pbr/" + surface + "-" + channel + ".jpg");
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.anisotropy = 4;
+      if (surface === "clean_asphalt") t.repeat.setScalar(0.24);
       if (surface === "forest_ground_04") t.repeat.setScalar(1 / 26);
       return t;
     })
@@ -27,11 +28,12 @@ async function loadMaps(surface: string): Promise<Maps> {
 export async function loadDetails() {
   const loader = new GLTFLoader();
   const surfaces = new Set([...Object.values(surfaceNames), "forest_ground_04"]);
-  const [tower, grove, forest, entries] = await Promise.all([
+  const [tower, grove, forest, entries, asphalt] = await Promise.all([
     loader.loadAsync("./models/leifeng.glb"),
     loader.loadAsync("./models/grove.glb"),
     loader.loadAsync("./models/forest.glb"),
     Promise.all([...surfaces].map(async (s) => [s, await loadMaps(s)] as const)),
+    loadMaps("clean_asphalt").catch(() => null),
   ]);
   const maps = new Map(entries);
   grove.scene.add(forest.scene);
@@ -55,11 +57,48 @@ export async function loadDetails() {
       m.normalScale.setScalar(0.62);
     });
   }
-  return { tower: tower.scene, grove: grove.scene, ground: maps.get("forest_ground_04")! };
+  return { asphalt, tower: tower.scene, grove: grove.scene, ground: maps.get("forest_ground_04")! };
 }
 
 // Sample the rendered basin so the exposed rock shares the terrain's actual elevation.
-export function detailTerrain(terrain: THREE.Group, assets: Awaited<ReturnType<typeof loadDetails>>) {
+type Occupied = (x: number, z: number) => boolean;
+
+export function detailTerrain(terrain: THREE.Group, assets: Awaited<ReturnType<typeof loadDetails>>, occupied?: Occupied) {
+  if (assets.asphalt) {
+    for (const name of ["sudi", "baidi", "gushanRoad"]) {
+      const deck = terrain.getObjectByName("causeway-" + name);
+      if (!(deck instanceof THREE.Mesh)) continue;
+      const width: number = deck.userData.pavedWidth;
+      const material = new THREE.MeshStandardMaterial({
+        ...assets.asphalt, vertexColors: true, roughness: 1, side: THREE.DoubleSide,
+      });
+      material.name = "weathered-asphalt";
+      material.normalScale.setScalar(0.55);
+      const uv = deck.geometry.attributes.uv;
+      const colors = new THREE.BufferAttribute(new Float32Array(uv.count * 3), 3);
+      for (let i = 0; i < uv.count; i++) {
+        const y = uv.getY(i);
+        const value = 1.68 + 0.2 * Math.sin(y * 0.092) + 0.13 * Math.cos(y * 0.32 + uv.getX(i));
+        colors.setXYZ(i, value, value, value * 0.95);
+      }
+      deck.geometry.setAttribute("color", colors);
+      material.onBeforeCompile = shader => {
+        shader.uniforms.deckWidth = { value: width };
+        shader.fragmentShader = "uniform float deckWidth;\n" + shader.fragmentShader.replace(
+          "#include <map_fragment>", `#include <map_fragment>
+          vec2 road = vMapUv / 0.24;
+          float edge = min(road.x, deckWidth - road.x);
+          float joint = smoothstep(0.002, 0.017, abs(fract(road.y / 0.68) - 0.5));
+          float wear = sin(road.y * 0.53 + road.x) + sin(road.y * 1.24);
+          diffuseColor.rgb *= 0.76 + 0.24 * smoothstep(0.18, 0.77 + 0.1 * wear, edge);
+          float seam = smoothstep(0.0, 0.015, abs(edge - 0.19));
+          vec3 curb = (0.16 + 0.015 * wear) * vec3(1.0, 0.98, 0.89) * (0.63 + joint * 0.37);
+          diffuseColor.rgb = mix(curb, diffuseColor.rgb, smoothstep(0.18, 0.20, edge)) * (0.6 + seam * 0.4);`
+        );
+      };
+      deck.material = material;
+    }
+  }
   const basin = terrain.getObjectByName("basin");
   const rock = assets.grove.getObjectByName("Outcrop");
   if (!(basin instanceof THREE.Mesh) || !(rock instanceof THREE.Mesh)) return;
@@ -94,13 +133,14 @@ export function detailTerrain(terrain: THREE.Group, assets: Awaited<ReturnType<t
   ground.normalScale.setScalar(0.48);
   ground.color.setRGB(5, 6.8, 8);
   const { position, normal } = basin.geometry.attributes;
-  fillHills(terrain, basin.geometry, ground.map!);
+  fillHills(terrain, basin.geometry, ground.map!, occupied);
   const matrices: THREE.Matrix4[] = [];
   const transform = new THREE.Object3D();
   let seed = 610;
   const rand = () => ((seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296);
   for (let i = 0; i < position.count; i++) {
     if (position.getY(i) < 48 || normal.getY(i) > 0.965 || rand() > 0.1) continue;
+    if (occupied?.(position.getX(i), position.getZ(i))) continue;
     const size = 3 + rand() * 7;
     transform.position.fromBufferAttribute(position, i);
     transform.position.y -= size * 0.28;
@@ -119,7 +159,7 @@ export function detailTerrain(terrain: THREE.Group, assets: Awaited<ReturnType<t
 
 // Fill the gaps between individual trees with a continuous upper canopy on steep hills.
 // Sampling triangles in proportion to their area keeps density independent of grid resolution.
-function fillHills(terrain: THREE.Group, basin: THREE.BufferGeometry, map: THREE.Texture) {
+function fillHills(terrain: THREE.Group, basin: THREE.BufferGeometry, map: THREE.Texture, occupied?: Occupied) {
   const index = basin.index;
   if (!index) return;
   const p = basin.attributes.position;
@@ -175,7 +215,7 @@ function fillHills(terrain: THREE.Group, basin: THREE.BufferGeometry, map: THREE
       const { x, y, z } = tree.position;
       const patch = Math.sin(x / 97 + z / 68) + Math.cos(z / 83 - x / 42);
       const forestEdge = 20 + 6 * patch + 3 * Math.sin(x / 19 + z / 28);
-      if (y < forestEdge || patch < -1.81 || Math.hypot(x - tower.x, z - tower.z) < 68) continue;
+      if (occupied?.(x, z) || y < forestEdge || patch < -1.81 || Math.hypot(x - tower.x, z - tower.z) < 68) continue;
       const radius = 4.5 + 4.2 * rand();
       tree.position.y += radius * 0.31;
       tree.scale.set(radius * 1.46, radius * (0.57 + rand() * 0.51), radius * 1.09);

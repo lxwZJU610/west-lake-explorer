@@ -364,7 +364,7 @@ function gridFromMesh(mesh: THREE.Mesh): GridHeight | null {
   };
 }
 
-function sampleGrid(g: GridHeight, worldX: number, worldZ: number, minCorner: number): number {
+function sampleGrid(g: GridHeight, worldX: number, worldZ: number, minCorner: number, triangular = false): number {
   const x = worldX - g.offsetX;
   const z = worldZ - g.offsetZ;
   const fi = (x - g.x0) / g.cellX;
@@ -385,6 +385,10 @@ function sampleGrid(g: GridHeight, worldX: number, worldZ: number, minCorner: nu
   // placed on it hangs in mid-air above the shore. A cell with any implausible
   // corner is reported as "no data" so the caller can fall back.
   if (h00 < minCorner || h10 < minCorner || h01 < minCorner || h11 < minCorner) return NaN;
+  // Road edges follow the same diagonal as the PlaneGeometry triangles.
+  if (triangular) return tx + tz <= 1
+    ? h00 + tx * (h10 - h00) + tz * (h01 - h00)
+    : h11 + (1 - tx) * (h01 - h11) + (1 - tz) * (h10 - h11);
   const a = h00 + (h10 - h00) * tx;
   const b = h01 + (h11 - h01) * tx;
   return a + (b - a) * tz;
@@ -402,7 +406,7 @@ export interface GroundSampler {
  * plus each island's domed top mesh. Falls back to the analytic `heightAt` when
  * a point falls outside every decoded mesh.
  */
-export function buildGroundSampler(terrain: TerrainResult): GroundSampler {
+export function buildGroundSampler(terrain: TerrainResult, triangular = false): GroundSampler {
   let basin: GridHeight | null = null;
   const islands: GridHeight[] = [];
   terrain.group.traverse((o) => {
@@ -430,7 +434,7 @@ export function buildGroundSampler(terrain: TerrainResult): GroundSampler {
       const island = islandHeightAt(x, z);
       if (Number.isFinite(island)) return island;
       if (basin) {
-        const h = sampleGrid(basin, x, z, 0.3);
+        const h = sampleGrid(basin, x, z, 0.3, triangular);
         if (Number.isFinite(h) && h > 0.3) return h;
       }
       return terrain.heightAt(x, z);

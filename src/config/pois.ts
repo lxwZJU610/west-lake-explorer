@@ -382,6 +382,7 @@ export const POI_BY_ID: Record<string, Poi> = Object.fromEntries(
  * `position`/`target` are scene metres.
  */
 export interface CameraPreset {
+  fov?: number;
   id: string;
   label: string;
   position: Vec3Like;
@@ -464,6 +465,13 @@ export const CAMERA_PRESETS: CameraPreset[] = [
     position: viewFrom(ANCHORS.leifeng, 325, 440, 82),
     target: { ...ANCHORS.leifeng, y: 61 },
   },
+  {
+    id: "hangzhou-skyline",
+    label: "湖滨天际线",
+    position: { x: 320, y: 13, z: -440 },
+    target: { x: 2000, y: 68, z: -580 },
+    fov: 24,
+  },
 ];
 
 /** Default home view (matches the "panorama" preset). */
@@ -487,7 +495,7 @@ export const CAMERA_PRESETS: CameraPreset[] = [
  *
  * The `panorama` preset is still available in the preset list, so nothing was lost.
  */
-export const HOME_VIEW: { position: Vec3Like; target: Vec3Like } = {
+export const HOME_VIEW: { fov?: number; position: Vec3Like; target: Vec3Like } = {
   // 苏堤, 40% along its surveyed centreline (1082 m of 2706 m), standing on the deck.
   //
   // The coordinates come from the causeway centreline itself (OSM relation 2308774's

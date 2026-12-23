@@ -265,10 +265,10 @@ export class CameraRig {
   }
 
   /** Select bounds for an authored view without triggering a second mode flight. */
-  flyToView(position: Vec3Like, target: Vec3Like, durationMs: number): void {
+  flyToView(position: Vec3Like, target: Vec3Like, durationMs: number, fov = 60): void {
     this.mode = position.y > VIEW_MODES.eye.maxAltitude ? "panorama" : "eye";
     this.applyModeBounds();
-    this.flyTo(position, target, durationMs);
+    this.flyTo(position, target, durationMs, fov);
   }
 
   /**
