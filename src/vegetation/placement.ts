@@ -407,12 +407,14 @@ export interface GroundSampler {
  * a point falls outside every decoded mesh.
  */
 export function buildGroundSampler(terrain: TerrainResult, triangular = false): GroundSampler {
+  let shell: GridHeight | null = null;
   let basin: GridHeight | null = null;
   const islands: GridHeight[] = [];
   terrain.group.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
     if (mesh.name === "basin") basin = gridFromMesh(mesh);
+    else if (triangular && mesh.name === "distant-hills") shell = gridFromMesh(mesh);
     else if (mesh.name.startsWith("island-top-")) {
       const g = gridFromMesh(mesh);
       if (g) islands.push(g);
@@ -436,6 +438,10 @@ export function buildGroundSampler(terrain: TerrainResult, triangular = false): 
       if (basin) {
         const h = sampleGrid(basin, x, z, 0.3, triangular);
         if (Number.isFinite(h) && h > 0.3) return h;
+      }
+      if (shell) {
+        const h = sampleGrid(shell, x, z, -Infinity, true);
+        if (Number.isFinite(h)) return h;
       }
       return terrain.heightAt(x, z);
     },

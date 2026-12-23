@@ -46,18 +46,19 @@ class Batch {
   uv: number[] = [];
   indices: number[] = [];
 
-  vertex(p: P, height: number, tint: THREE.Color, u = 0, v = 0) {
+  vertex(p: P, height: number, tint: THREE.Color, u = 0, v = 0, shade = 1) {
     this.xyz.push(p.x, height, p.y);
-    this.colors.push(tint.r, tint.g, tint.b);
+    this.colors.push(tint.r * shade, tint.g * shade, tint.b * shade);
     this.uv.push(u / 48, v / 56);
   }
 
   quad(a: P, b: P, c: P, d: P, ya: number, yb: number, yc: number, yd: number,
-       tint: THREE.Color, v = 0) {
+       tint: THREE.Color, v = 0, wall = false) {
     const start = this.xyz.length / 3;
-    const length = a.distanceTo(b);
-    this.vertex(a, ya, tint, 0, v);
-    this.vertex(b, yb, tint, length, v);
+    const length = wall ? Math.max(1, Math.round(a.distanceTo(b) / 3)) * 3 : a.distanceTo(b);
+    const shade = wall && !v ? 0.57 : 1;
+    this.vertex(a, ya, tint, 0, v, shade);
+    this.vertex(b, yb, tint, length, v, shade);
     this.vertex(c, yc, tint, length, v + yc - yb);
     this.vertex(d, yd, tint, 0, v + yd - ya);
     this.indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
@@ -115,7 +116,7 @@ function landUse() {
 function join(walls: Batch, lo: P[], hi: P[], y: number, top: number, tint: THREE.Color, v = 0) {
   for (let i = 0; i < lo.length; i++) {
     const j = (i + 1) % lo.length;
-    walls.quad(lo[i], lo[j], hi[j], hi[i], y, y, top, top, tint, v);
+    walls.quad(lo[i], lo[j], hi[j], hi[i], y, y, top, top, tint, v, true);
   }
 }
 
@@ -173,7 +174,7 @@ export function buildCity(terrain: TerrainResult, data: CityData) {
   const city = new THREE.Group();
   city.name = "hangzhou-city";
   const land = landUse();
-  const ground = buildGroundSampler(terrain);
+  const ground = buildGroundSampler(terrain, true);
   const tiles = new Map<string, Batch[]>();
   const batches = (x: number, z: number) => {
     const key = Math.floor(x / 1600) + "," + Math.floor(z / 1600);
@@ -187,7 +188,7 @@ export function buildCity(terrain: TerrainResult, data: CityData) {
   const tint = new THREE.Color();
   const roof = new THREE.Color();
   let buildings = 0, segments = 0;
-  const palette = [0xe8ded0,0xcdd0cb,0xb9b9b0,0xeddfc0,0xd0c5b5,0xc3ced0];
+  const palette = [0xe8ded0, 0xb8b6ab, 0xab9481, 0xd3be9c, 0xbfa493, 0xbac7cb, 0x99847c];
 
   for (const [id,, kind, height, source, points] of data.buildings) {
     const ring = unpack(points);
@@ -201,42 +202,70 @@ export function buildCity(terrain: TerrainResult, data: CityData) {
     if (!Number.isFinite(base)) continue;
     const [stone, glass, solid] = batches(x, z);
     const h = source === "reference" ? landmark(id, center, base, height, glass, solid) : height;
-    const glazed = h > 65 || kind === "office";
-    tint.setHex(glazed ? 0xc9dce4 : palette[id % palette.length]);
+    const glazed = h > 65 || kind === "office" || (h > 21 && id % 5 === 0);
+    tint.setHex(glazed ? (id % 2 ? 0xc9dce4 : 0x9db4bf) : palette[id % palette.length]);
     roof.setHex(h < 14 && id % 4 === 0 ? 0x86675a : 0x949692).multiplyScalar(0.74 + (id % 13) * 0.028);
     // Extend the skirt below the lowest corner so sloping sites have no gaps.
     let floor = base;
     for (const p of ring) floor = Math.min(floor, ground.heightAt(p.x, p.y));
-    join(glazed ? glass : stone, ring, ring, floor - 1.2, base + h, tint);
-    solid.roof(ring, base + h, roof);
+    // Keep roof detail inside convex footprints and within the recorded height.
+    const regular = ring.length >= 4 && ring.length <= 8 && ring.every((p, i) => {
+      const prev = ring[(i + ring.length - 1) % ring.length], next = ring[(i + 1) % ring.length];
+      return (p.x - prev.x) * (next.y - p.y) <= (p.y - prev.y) * (next.x - p.x);
+    });
+    const pitched = regular && h <= 15 && id % 4 !== 0;
+    const penthouse = regular && h > 17 && source !== "reference" && Math.min(size.x, size.y) > 16 && id % 3 !== 0;
+    const rise = pitched ? Math.min(2.4, h * 0.19) : penthouse ? 2.8 : 0;
+    const eave = base + h - rise;
+    join(glazed ? glass : stone, ring, ring, floor - 1.2, eave, tint);
+    if (!pitched) solid.roof(ring, eave, roof);
+    if (rise) {
+      const centroid = ring.reduce((sum, p) => sum.add(p), new THREE.Vector2()).divideScalar(ring.length);
+      const cap = ring.map(p => p.clone().lerp(centroid, pitched ? 0.78 : 0.6 + (id % 4) * 0.06));
+      if (pitched) roof.setHex(id % 5 ? 0x535658 : 0x905e48);
+      join(solid, pitched ? ring : cap, cap, eave, base + h, pitched ? roof : tint);
+      solid.roof(cap, base + h, roof);
+    }
     land.cover(x, z, size.x / 2 + 1, size.y / 2 + 1);
     buildings++;
   }
 
-  const asphalt = new THREE.Color(0x565858);
-  const sidewalk = new THREE.Color(0xa49f93);
+  const avenues: P[] = [];
+  const asphalt = new THREE.Color(0x636463);
+  const sidewalk = new THREE.Color(0x9a958b);
   const stripe = new THREE.Color(0xbbb7a4);
   const at = (p: P) => ground.heightAt(p.x, p.y) + 0.13;
-  for (const [,, type, width, points] of data.roads) {
+  for (const [id,, type, width, points] of data.roads) {
     const line = unpack(points);
     const half = width / 2;
+    let spacing = id % 15;
+    // Share bounded miter offsets at bends, including both pavement edges.
+    const normals = line.slice(1).map((b, i) =>
+      new THREE.Vector2(line[i].y - b.y, b.x - line[i].x).normalize());
+    const offsets = line.map((_, i) => {
+      const before = normals[i - 1], after = normals[i];
+      if (!before || !after) return before ?? after;
+      const bisector = before.clone().add(after).normalize();
+      return bisector.divideScalar(Math.max(0.6, bisector.dot(after)));
+    });
     for (let i = 1; i < line.length; i++) {
       const a = line[i-1], b = line[i];
       const length = a.distanceTo(b);
       if (length < 0.2 || length > 800) continue;
-      const nx = (a.y - b.y) / length, nz = (b.x - a.x) / length;
       const n = Math.ceil(length / 9);
       for (let j = 0; j < n; j++) {
         const start = a.clone().lerp(b, j / n);
         const end = a.clone().lerp(b, (j + 1) / n);
         const mid = start.clone().lerp(end, 0.5);
+        spacing += length / n;
         if (Math.abs(mid.x) > 5400 || Math.abs(mid.y) > 5300 ||
             terrain.lakeInsideAt(mid.x, mid.y) || terrain.shoreDistanceAt(mid.x, mid.y) < half + 1) continue;
         const surface = batches(mid.x, mid.y)[2];
-        const left = new THREE.Vector2(nx, nz);
+        const startNormal = j === 0 ? offsets[i - 1] : normals[i - 1];
+        const endNormal = j === n - 1 ? offsets[i] : normals[i - 1];
         const strip = (u: number, v: number, color: THREE.Color, lift: number) => {
-          const p = start.clone().addScaledVector(left, u), q = end.clone().addScaledVector(left, u);
-          const r = end.clone().addScaledVector(left, v), s = start.clone().addScaledVector(left, v);
+          const p = start.clone().addScaledVector(startNormal, u), q = end.clone().addScaledVector(endNormal, u);
+          const r = end.clone().addScaledVector(endNormal, v), s = start.clone().addScaledVector(startNormal, v);
           surface.quad(p, q, r, s, at(p) + lift, at(q) + lift, at(r) + lift, at(s) + lift, color);
         };
         strip(-half, half, type === "pedestrian" ? sidewalk : asphalt, 0);
@@ -246,6 +275,12 @@ export function buildCity(terrain: TerrainResult, data: CityData) {
           if (width >= 11) strip(-0.09, 0.09, stripe, 0.05);
         }
         land.cover(mid.x, mid.y, half + 1.5);
+        if (spacing >= 16 && width >= 7 && mid.x > 1150 && mid.x < 3400 && Math.abs(mid.y) < 2600) {
+          spacing %= 16;
+          for (const side of [-1, 1]) {
+            avenues.push(mid.clone().addScaledVector(normals[i - 1], side * (half + 7)));
+          }
+        }
         segments++;
       }
     }
@@ -254,6 +289,26 @@ export function buildCity(terrain: TerrainResult, data: CityData) {
     new THREE.MeshLambertMaterial({ map, vertexColors: true, side: THREE.DoubleSide }));
   for (const tile of tiles.values()) {
     tile.forEach((batch, i) => batch.flush(city, ["city-masonry","city-glass","city-streets-roofs"][i], materials[i]));
+  }
+  terrain.avenueTrees = avenues.filter(p => !land.occupied(p.x, p.y)).map(p => [p.x, p.y]);
+  // Fade lawn into muted paving near dense blocks. Retain the original
+  // shoreline colour and leave isolated hill buildings surrounded by green.
+  const basin = terrain.group.getObjectByName("basin");
+  if (basin instanceof THREE.Mesh) {
+    const { position, color } = basin.geometry.attributes;
+    const pavement = new THREE.Color(0xb2a892);
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i), z = position.getZ(i);
+      if (x < 1150 || position.getY(i) < 0.5 || position.getY(i) > 35 || terrain.shoreDistanceAt(x, z) < 30) continue;
+      let density = 0;
+      for (const dx of [-22, 0, 22]) for (const dz of [-22, 0, 22]) {
+        if (land.occupied(x + dx, z + dz)) density++;
+      }
+      if (density < 3) continue;
+      tint.fromBufferAttribute(color, i).lerp(pavement, (density - 2) * 0.125);
+      color.setXYZ(i, tint.r, tint.g, tint.b);
+    }
+    color.needsUpdate = true;
   }
   city.userData = { buildings, segments };
   terrain.group.add(city);
@@ -265,4 +320,3 @@ export function buildCity(terrain: TerrainResult, data: CityData) {
     dispose();
   };
 }
-

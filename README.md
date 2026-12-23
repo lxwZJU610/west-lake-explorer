@@ -338,6 +338,8 @@ west-lake-explorer/
 
 ### 数据来源
 
+[杭州城市背景与数据说明](docs/CITY.md) 记录了湖滨建筑、道路、地标高度和估算范围。选择「湖滨天际线」可从湖上向东看。
+
 全部地理数据来自 **OpenStreetMap**（经 Overpass API 获取），许可为 **ODbL 1.0**。
 
 | 要素 | OSM 标识 |

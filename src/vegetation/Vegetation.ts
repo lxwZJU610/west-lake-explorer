@@ -589,6 +589,14 @@ export async function buildVegetation(
     // Follow the mapped bank on its dry side, leaving gaps at paths and buildings.
     const random = makeRng(seedBase + 109);
     const broadleaf = TREE_SPECS.find(s => s.key === "broadleaf")!;
+    for (const [x, z] of terrain.avenueTrees ?? []) {
+      const h = ground.heightAt(x, z);
+      if (!Number.isFinite(h) || h < 0.4 || h > 30 || nearCauseway(x, z)) continue;
+      addInstance(slotFor(broadleaf.key, anyVariant(broadleaf)), variantCap(broadleaf), x, z, {
+        baseHeight: h, yaw: random() * Math.PI * 2, scale: 0.93 + random() * 0.38,
+        tint: tintFor(random, 0.93, 1.17),
+      }, -0.08, 0, true);
+    }
     for (const ring of terrain.outerRings) {
       let distance = 6;
       for (let i = 1; i < ring.length; i++) {

@@ -12,3 +12,7 @@ Blender 5.3.1 参数化建模。leifeng.glb 是五层塔身，基座、室内和
 - [granite_wall](https://polyhaven.com/a/granite_wall)
 - [grey_plaster](https://polyhaven.com/a/grey_plaster)
 - [metal_plate](https://polyhaven.com/a/metal_plate)
+
+堤路使用 [Clean Asphalt](https://polyhaven.com/a/clean_asphalt) 的 1K 颜色、法线和粗糙度贴图（CC0），保留原始 JPG。
+
+[杭州建筑和路网数据](../../docs/CITY.md) 保存在 hangzhou.json，源自 OpenStreetMap，遵循 ODbL 1.0。

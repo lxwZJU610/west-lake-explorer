@@ -200,8 +200,10 @@ export interface TerrainResult {
    * so audits can distinguish a seam vertex (distance ≈ 0, intentionally pinned below
    * the water plane) from land that genuinely dipped under water inland.
    */
-  urbanAt?: (x: number, z: number) => boolean;
   shoreDistanceAt: (x: number, z: number) => number;
+  /** Optional planting sites and exclusions supplied by the city layer. */
+  avenueTrees?: Point2[];
+  urbanAt?: (x: number, z: number) => boolean;
   /**
    * Rasterised water test (~7 m cells). Same shoreline data, but O(1): use it in
    * per-sample loops (tens of thousands of calls) where the exact polygon test's

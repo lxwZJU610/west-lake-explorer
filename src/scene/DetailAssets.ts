@@ -216,12 +216,12 @@ function fillHills(terrain: THREE.Group, basin: THREE.BufferGeometry, map: THREE
       const patch = Math.sin(x / 97 + z / 68) + Math.cos(z / 83 - x / 42);
       const forestEdge = 20 + 6 * patch + 3 * Math.sin(x / 19 + z / 28);
       if (occupied?.(x, z) || y < forestEdge || patch < -1.81 || Math.hypot(x - tower.x, z - tower.z) < 68) continue;
-      const radius = 4.5 + 4.2 * rand();
+      const radius = (4.7 + 4.5 * rand()) * (1 + 0.09 * patch);
       tree.position.y += radius * 0.31;
-      tree.scale.set(radius * 1.46, radius * (0.57 + rand() * 0.51), radius * 1.09);
+      tree.scale.set(radius * 1.46, radius * (0.47 + rand() * 0.49), radius * 1.09);
       tree.rotation.set(rand() * 0.3, rand() * Math.PI * 2, rand() * 0.25);
-      tint.setRGB(0.32 + rand() * 0.18, 0.86 + patch * 0.1, 0.43 + 0.09 * patch);
-      tint.multiplyScalar(0.55 + rand() * 0.63);
+      tint.setRGB(0.43 + rand() * 0.2 + patch * 0.065, 0.89 + patch * 0.08, 0.43 + 0.035 * patch);
+      tint.multiplyScalar(0.69 + rand() * 0.49);
       tiles.add(tree, tint);
     }
   }
