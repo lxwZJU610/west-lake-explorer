@@ -14,10 +14,10 @@ export async function loadCity(): Promise<CityData> {
 }
 
 // Window bays are baked once so distant glass and masonry filter into the skyline.
-type Facade = "plaster" | "glass" | "balcony" | "shop";
+type Facade = "plaster" | "glass" | "balcony" | "shop" | "ribbon";
 
 function facadeMap(style: Facade) {
-  const glass = style === "glass", shop = style === "shop";
+  const glass = style === "glass", shop = style === "shop", ribbon = style === "ribbon";
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1024;
   const ctx = canvas.getContext("2d")!;
@@ -31,9 +31,9 @@ function facadeMap(style: Facade) {
       const x = j * 64, y = i * 64;
       const pattern = (i * 37 + j * 53 + i * j * 13) % 97;
       const balcony = style === "balcony" && j % 4 < 2;
-      const pad = glass ? 1 : shop ? 4 : balcony ? 5 : j % 5 === 0 ? 17 : 9;
+      const pad = ribbon ? (j % 8 === 0 ? 7 : 1) : glass ? 1 : shop ? 4 : balcony ? 5 : j % 5 === 0 ? 17 : 9;
       const top = y + (glass ? 3 : 9), width = 64 - pad * 2;
-      const height = glass ? 52 : shop ? 54 : balcony ? 43 : 34;
+      const height = ribbon ? 30 : glass ? 52 : shop ? 54 : balcony ? 43 : 34;
       const pane = ctx.createLinearGradient(0, top, 0, top + height);
       pane.addColorStop(0, glass ? "#a6bcc5" : "#43505a");
       pane.addColorStop(1, glass ? "#516875" : "#819099");
@@ -46,7 +46,13 @@ function facadeMap(style: Facade) {
       }
       rect("#bcbfba", x + 31, top, 2, height);
       rect("rgba(25,23,19,0.26)", x, y, 64, glass ? 3 : 6);
-      if (balcony) {
+      if (ribbon) {
+        rect("#575759", x, y + 39, 64, 4);
+        rect("#eee6da", x, y + 43, 64, 6);
+        rect("#aaa79e", x, y + 49, 64, 2);
+        rect("#d6d1c9", x, y + 51, 64, 12);
+        if (pattern < 40) rect("rgba(221,213,195,0.57)", x + 3, top, 19, height);
+      } else if (balcony) {
         rect("#8f9391", x, y + 40, 64, 2);
         for (let k = 2; k < 64; k += 8) rect("#676e71", x + k, y + 42, 1, 12);
         rect("#faf5e8", x, y + 54, 64, 6);
@@ -213,7 +219,7 @@ export function buildCity(terrain: TerrainResult, data: CityData) {
   const batches = (x: number, z: number) => {
     const key = Math.floor(x / 1600) + "," + Math.floor(z / 1600);
     let tile = tiles.get(key);
-    if (!tile) tiles.set(key, tile = Array.from({ length: 5 }, () => new Batch()));
+    if (!tile) tiles.set(key, tile = Array.from({ length: 6 }, () => new Batch()));
     return tile;
   };
   const box = new THREE.Box2();
@@ -224,7 +230,7 @@ export function buildCity(terrain: TerrainResult, data: CityData) {
   let buildings = 0, segments = 0;
   const palette = [0xe8ded0, 0xb8b6ab, 0xab9481, 0xd3be9c, 0xbfa493, 0xbac7cb, 0x99847c];
 
-  for (const [id,, kind, height, source, points] of data.buildings) {
+  for (const [id, name, kind, height, source, points] of data.buildings) {
     // The mapped octagonal footprint is the hand-built Baochu Pagoda itself.
     if (id === 817478210) continue;
     const ring = unpack(points);
@@ -236,7 +242,7 @@ export function buildCity(terrain: TerrainResult, data: CityData) {
     if (!THREE.ShapeUtils.isClockWise(ring)) ring.reverse();
     const base = ground.heightAt(x, z);
     if (!Number.isFinite(base)) continue;
-    const [stone, glass, solid, flats, shops] = batches(x, z);
+    const [stone, glass, solid, flats, shops, ribbon] = batches(x, z);
     glass.bayWidth = 2.3 + (id % 5) * 0.31;
     glass.storey = 3.65;
     const h = source === "reference" ? landmark(id, center, base, height, glass, solid) : height;
@@ -255,8 +261,10 @@ export function buildCity(terrain: TerrainResult, data: CityData) {
     const penthouse = regular && h > 17 && source !== "reference" && Math.min(size.x, size.y) > 16 && id % 3 !== 0;
     const rise = pitched ? Math.min(2.4, h * 0.19) : penthouse ? 2.8 : 0;
     const eave = base + h - rise;
-    const residential = /apartments|residential/.test(kind) || (kind === "yes" && id % 3 === 0);
-    const walls = glazed ? glass : residential ? flats : stone;
+    const mall = /银泰|湖滨in|购物中心/.test(name) || kind === "retail";
+    const hotel = kind === "hotel" || /酒店|饭店|宾馆/.test(name);
+    const residential = !mall && !hotel && (/apartments|residential/.test(kind) || (kind === "yes" && id % 3 === 0));
+    const walls = glazed ? glass : residential ? flats : hotel || (kind === "commercial" && id % 2) ? ribbon : stone;
     const podium = !residential && h >= 12 && x > 1250 && Math.abs(z) < 3350;
     const lower = podium ? base + 4.2 : floor - 1.2;
     walls.bayWidth = (glazed ? 2.2 : 2.8) + (id % 7) * 0.32;
@@ -273,6 +281,55 @@ export function buildCity(terrain: TerrainResult, data: CityData) {
       join(solid, shaft, ring, eave - 6, eave - 5, roof);
       join(glass, ring, ring, eave - 5, eave - 1, tint);
       join(solid, ring, ring, eave - 1, eave, tint);
+    } else if (mall && podium && h > 14) {
+      // Give each retail unit its own parapet and glazing height. Keep the
+      // entire elevation on the mapped edge, including concave corners.
+      const finish = new THREE.Color();
+      const panelTones = [0xb4a792, 0xa29586, 0xb6b4ad, 0x827c73, 0xe4d9c9];
+      const reveal = new THREE.Color(0x58534c);
+      ribbon.storey = 4;
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i], b = ring[(i + 1) % ring.length];
+        const count = Math.max(1, Math.round(a.distanceTo(b) / 16));
+        for (let j = 0; j < count; j++) {
+          const u = a.clone().lerp(b, j / count), v = a.clone().lerp(b, (j + 1) / count);
+          const style = (id + i * 3 + j * 7) % 5;
+          finish.setHex(panelTones[style]);
+          const sill = lower + (eave - lower) * (0.24 + 0.08 * style);
+          const lintel = eave - 0.85;
+          glass.quad(u, v, v, u, lower, lower, sill, sill, tint, 0, true);
+          const outward = new THREE.Vector2(u.y - v.y, v.x - u.x).normalize();
+          const trim = (y: number, depth: number) => {
+            const l = u.clone().addScaledVector(outward, depth);
+            const r = v.clone().addScaledVector(outward, depth);
+            solid.quad(u, v, r, l, y, y, y, y, finish);
+            solid.quad(l, r, r, l, y - 0.24, y - 0.24, y, y, reveal);
+          };
+          trim(sill, 0.8);
+          if (style === 1 || style === 4 || u.distanceTo(v) < 5) {
+            ribbon.quad(u, v, v, u, sill, sill, lintel, lintel, finish, 0, true);
+          } else {
+            // Stone piers, a glazed gallery and a ventilated screen.
+            const top = sill + (lintel - sill) * 0.72;
+            const l = u.clone().lerp(v, 0.12);
+            const r = u.clone().lerp(v, 0.88);
+            solid.quad(u, l, l, u, sill, sill, top, top, finish);
+            solid.quad(r, v, v, r, sill, sill, top, top, finish);
+            glass.quad(l, r, r, l, sill, sill, top, top, tint, 0, true);
+            solid.quad(u, v, v, u, top, top, lintel, lintel, finish);
+            trim(top, 0.46);
+            const fins = Math.ceil(l.distanceTo(r) / (style === 2 ? 0.95 : 1.85));
+            for (let f = 1; f < fins; f++) {
+              const left = l.clone().lerp(r, f / fins).addScaledVector(outward, 0.38);
+              const right = left.clone().addScaledVector(new THREE.Vector2(outward.y, -outward.x), 0.23);
+              solid.quad(left, right, right, left, sill, sill, top, top, finish);
+              const inner = left.clone().addScaledVector(outward, -0.38);
+              solid.quad(inner, left, left, inner, sill, sill, top, top, reveal);
+            }
+          }
+          solid.quad(u, v, v, u, lintel, lintel, eave, eave, roof);
+        }
+      }
     } else {
       // Ribbon glazing on commercial floors and stone service cores
       // divide long street elevations into bays rather than one window grid.
@@ -383,7 +440,7 @@ export function buildCity(terrain: TerrainResult, data: CityData) {
       }
     }
   }
-  const maps = [facadeMap("plaster"), facadeMap("glass"), null, facadeMap("balcony"), facadeMap("shop")];
+  const maps = [facadeMap("plaster"), facadeMap("glass"), null, facadeMap("balcony"), facadeMap("shop"), facadeMap("ribbon")];
   const materials = maps.map(map =>
     new THREE.MeshLambertMaterial({ map, vertexColors: true, side: THREE.DoubleSide }));
   // Approximate broad sky reflections on curtain walls without a second render pass.
@@ -396,7 +453,7 @@ export function buildCity(terrain: TerrainResult, data: CityData) {
       #include <opaque_fragment>`);
   };
   for (const tile of tiles.values()) {
-    tile.forEach((batch, i) => batch.flush(city, ["city-masonry","city-glass","city-streets-roofs","city-balconies","city-shops"][i], materials[i]));
+    tile.forEach((batch, i) => batch.flush(city, ["city-masonry","city-glass","city-streets-roofs","city-balconies","city-shops","city-ribbon"][i], materials[i]));
   }
   terrain.avenueTrees = avenues.filter(p => !land.occupied(p.x, p.y)).map(p => [p.x, p.y]);
   // Fade lawn into muted paving near dense blocks. Retain the original

@@ -16,3 +16,9 @@ Blender 5.3.1 参数化建模。leifeng.glb 是五层塔身，基座、室内和
 堤路使用 [Clean Asphalt](https://polyhaven.com/a/clean_asphalt) 的 1K 颜色、法线和粗糙度贴图（CC0），保留原始 JPG。
 
 [杭州建筑和路网数据](../../docs/CITY.md) 保存在 hangzhou.json，源自 OpenStreetMap，遵循 ODbL 1.0。
+
+## 重建近景森林
+
+在仓库根目录用 Blender 后台运行 `blender --background --factory-startup --python-exit-code 1 --python tools/build-forest.py -- artifacts`。生成器会覆盖 `public/models/forest.glb` 并在 `artifacts` 保存可编辑的独立树木场景。阔叶树和桃树的叶片遮罩及法线在网页加载时绑定，Blender 预览与浏览器材质有差异。
+
+使用 `node tools/verify-hill-surface.mjs` 检查森林和保俶塔的坡面取样。该检查覆盖山体重叠、被裁剪的三角面和斜坡插值。

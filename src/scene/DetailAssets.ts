@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { InstanceTiles } from "./InstanceTiles";
+import { landmarkSurface } from "../vegetation/placement";
 import { ANCHORS } from "../config/pois";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
@@ -133,7 +134,8 @@ export function detailTerrain(terrain: THREE.Group, assets: Awaited<ReturnType<t
   ground.normalScale.setScalar(0.48);
   ground.color.setRGB(5, 6.8, 8);
   const { position, normal } = basin.geometry.attributes;
-  fillHills(terrain, basin.geometry, occupied);
+  const surface = landmarkSurface(terrain);
+  fillHills(terrain, basin.geometry, surface, occupied);
   const matrices: THREE.Matrix4[] = [];
   const transform = new THREE.Object3D();
   let seed = 610;
@@ -146,6 +148,22 @@ export function detailTerrain(terrain: THREE.Group, assets: Awaited<ReturnType<t
     transform.position.y -= size * 0.28;
     transform.rotation.set(rand() * 0.4, Math.atan2(normal.getX(i), normal.getZ(i)), rand() * 0.35);
     transform.scale.set(size * 1.4, size, size);
+    transform.updateMatrix();
+    matrices.push(transform.matrix.clone());
+  }
+  // Cluster weathered outcrops against the downslope foot of the stone terrace.
+  const anchor = ANCHORS.baochuta;
+  const summit = surface(anchor.x, anchor.z);
+  for (let i = 0; i < 32; i++) {
+    const angle = i * 2.4;
+    const r = 9.6 + rand() * 5;
+    const x = anchor.x + r * Math.cos(angle), z = anchor.z + r * Math.sin(angle);
+    const h = surface(x, z);
+    if (!Number.isFinite(h) || h >= summit - 0.6) continue;
+    const size = 1.7 + rand() * 2.1;
+    transform.position.set(x, h + size * 0.14, z);
+    transform.scale.set(size * 1.28, Math.min(size, summit - h), size * 0.91);
+    transform.rotation.set(rand() * 0.36, -angle + 1.5, rand() * 0.32);
     transform.updateMatrix();
     matrices.push(transform.matrix.clone());
   }
@@ -216,7 +234,7 @@ function forestCrown() {
 
 // Fill the gaps between individual trees with a continuous upper canopy on steep hills.
 // Sampling triangles in proportion to their area keeps density independent of grid resolution.
-function fillHills(terrain: THREE.Group, basin: THREE.BufferGeometry, occupied?: Occupied) {
+function fillHills(terrain: THREE.Group, basin: THREE.BufferGeometry, surface: ReturnType<typeof landmarkSurface>, occupied?: Occupied) {
   const index = basin.index;
   if (!index) return;
   const p = basin.attributes.position;
@@ -263,19 +281,38 @@ function fillHills(terrain: THREE.Group, basin: THREE.BufferGeometry, occupied?:
     for (let j = 0; j < samples; j++) {
       const t = Math.sqrt(rand()), u = rand();
       tree.position.copy(a).addScaledVector(b, t * u).addScaledVector(c, t * (1 - u));
-      const { x, y, z } = tree.position;
+      const { x, z } = tree.position;
+      const y = surface(x, z, tree.position.y);
       const patch = Math.sin(x / 97 + z / 68) + Math.cos(z / 83 - x / 42);
       const forestEdge = 12 + 2.4 * patch + 2 * Math.sin(x / 19 + z / 28);
-      if (Math.hypot(x - ANCHORS.baochuta.x, z - ANCHORS.baochuta.z) < 13) continue;
+      const clearance = Math.hypot(x - ANCHORS.baochuta.x, z - ANCHORS.baochuta.z) - 9.8;
+      if (clearance < 1.8) continue;
       if (occupied?.(x, z) || y < forestEdge || Math.hypot(x - tower.x, z - tower.z) < 68) continue;
-      const radius = (5.1 + 4.9 * rand()) * (1 + 0.055 * patch);
-      tree.position.y += radius * 0.31;
+      const radius = Math.min(clearance * 0.75, (5.1 + 4.9 * rand()) * (1 + 0.055 * patch));
+      tree.position.y = y + radius * 0.31;
       tree.scale.set(radius * 1.46, radius * (0.47 + rand() * 0.49), radius * 1.09);
       tree.rotation.set(rand() * 0.3, rand() * Math.PI * 2, rand() * 0.25);
       tint.setRGB(0.45 + rand() * 0.17 + patch * 0.05, 0.79 + patch * 0.05, 0.36 + 0.035 * patch);
       tint.multiplyScalar(0.75 + rand() * 0.38);
       tiles.add(tree, tint);
     }
+  }
+  // Low plants at the edge of the rock terrace, with openings between clumps.
+  const bao = ANCHORS.baochuta;
+  const summit = surface(bao.x, bao.z);
+  for (let i = 0; i < 115; i++) {
+    const angle = i * 2.4;
+    const radius = 10.5 + rand() * 11;
+    const x = bao.x + radius * Math.cos(angle), z = bao.z + radius * Math.sin(angle);
+    const h = surface(x, z);
+    if (!Number.isFinite(h) || occupied?.(x, z) || Math.sin(angle * 5) + rand() < -0.6) continue;
+    const size = 1.4 + rand() * 1.9;
+    const ledge = Math.max(0, 1 - (radius - 10.5) / 4);
+    tree.position.set(x, h + ledge * Math.max(0, summit - h - 1) + 0.3 * size, z);
+    tree.scale.set(size * 1.3, size * 0.87, size);
+    tree.rotation.set(0, angle, rand() * 0.24);
+    tint.setRGB(0.36 + rand() * 0.26, 0.62 + rand() * 0.22, 0.27);
+    tiles.add(tree, tint);
   }
   tiles.build(terrain, "hill-canopy", crown, material);
 }

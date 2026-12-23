@@ -995,6 +995,15 @@ export async function buildVegetation(
           stemSurface = stem.material;
           // Sway uniforms belong to one variant, while the bark is shared.
           leafSurface = crown.material.clone();
+          if ((spec.key === "broadleaf" || spec.key === "peach") && canopyMat.alphaMap) {
+            // These two GLB species use full-cluster UVs. Willow strands
+            // and pine needles retain their individual geometric silhouettes.
+            leafSurface.alphaMap = canopyMat.alphaMap;
+            leafSurface.alphaTest = canopyMat.alphaTest;
+            leafSurface.normalMap = canopyMat.normalMap;
+            leafSurface.normalScale.setScalar(0.38);
+            leafSurface.side = THREE.DoubleSide;
+          }
           leafSurface.name = key + "-leaves";
           leafSurface.onBeforeCompile = shader => {
             shader.fragmentShader = shader.fragmentShader.replace(

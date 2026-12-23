@@ -328,6 +328,7 @@ interface GridHeight {
   nx: number;
   nz: number;
   heights: Float32Array;
+  faces?: Uint8Array;
   /** Optional local offset: for island meshes, positions are mesh-local. */
   offsetX: number;
   offsetZ: number;
@@ -374,6 +375,7 @@ function sampleGrid(g: GridHeight, worldX: number, worldZ: number, minCorner: nu
   const j0 = Math.min(g.nz - 2, Math.max(0, Math.floor(fj)));
   const tx = fi - i0;
   const tz = fj - j0;
+  if (g.faces && !(g.faces[j0 * g.nx + i0] & (tx + tz <= 1 ? 1 : 2))) return NaN;
   const h00 = g.heights[j0 * g.nx + i0];
   const h10 = g.heights[j0 * g.nx + i0 + 1];
   const h01 = g.heights[(j0 + 1) * g.nx + i0];
@@ -392,6 +394,40 @@ function sampleGrid(g: GridHeight, worldX: number, worldZ: number, minCorner: nu
   const a = h00 + (h10 - h00) * tx;
   const b = h01 + (h11 - h01) * tx;
   return a + (b - a) * tz;
+}
+
+// The distant relief overlaps the detailed basin on some ridges. Plant on
+// whichever triangle is visible, respecting the holes cut out around the lake.
+function hillSurface(group: THREE.Group) {
+  const mesh = group.getObjectByName("distant-hills");
+  const grid = mesh instanceof THREE.Mesh ? gridFromMesh(mesh) : null;
+  if (grid && mesh instanceof THREE.Mesh && mesh.geometry.index) {
+    const index = mesh.geometry.index;
+    const faces = new Uint8Array(grid.heights.length);
+    grid.faces = faces;
+    for (let i = 0; i < index.count; i += 3) {
+      const a = index.getX(i), b = index.getX(i + 1), c = index.getX(i + 2);
+      const lo = Math.min(a, b, c);
+      // In a regular plane the upper triangle contains the two top-row vertices.
+      if (a === lo + 1 || b === lo + 1 || c === lo + 1) faces[lo] |= 1;
+      else faces[lo - 1] |= 2;
+    }
+  }
+  return (x: number, z: number, basin: number) => {
+    const shell = grid ? sampleGrid(grid, x, z, -Infinity, true) : NaN;
+    return shell > basin ? shell : basin;
+  };
+}
+
+export function landmarkSurface(group: THREE.Group) {
+  const mesh = group.getObjectByName("basin");
+  const basin = mesh instanceof THREE.Mesh ? gridFromMesh(mesh) : null;
+  const surface = hillSurface(group);
+  // Mass planting already supplies the exact height from its basin triangle.
+  return (x: number, z: number, basinY?: number) => {
+    const h = basinY ?? (basin ? sampleGrid(basin, x, z, 0.3, true) : NaN);
+    return surface(x, z, h);
+  };
 }
 
 export interface GroundSampler {

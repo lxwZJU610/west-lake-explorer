@@ -24,6 +24,7 @@
  * - Built in `darkBrick`/`stone` so it reads as brick, not painted timber.
  */
 import * as THREE from "three";
+import { landmarkSurface } from "../vegetation/placement";
 import { MaterialLibrary } from "../materials/MaterialLibrary";
 import {
   GeoBucket,
@@ -68,14 +69,19 @@ export interface BaochuResult {
 
 export function buildBaochuPagoda(
   mats: MaterialLibrary,
-  terrain: { heightAt: (x: number, z: number) => number },
+  terrain: { group?: THREE.Group; heightAt: (x: number, z: number) => number },
   position: { x: number; z: number }
 ): BaochuResult {
   const root = new THREE.Group();
   root.name = "baochu-pagoda";
   root.userData.poiId = "baochuta";
 
-  const groundY = terrain.heightAt(position.x, position.z);
+  const rendered = terrain.group && landmarkSurface(terrain.group);
+  const surface = (x: number, z: number) => {
+    const y = rendered?.(x, z) ?? NaN;
+    return Number.isFinite(y) ? y : terrain.heightAt(x, z);
+  };
+  const groundY = surface(position.x, position.z);
   root.position.set(position.x, groundY, position.z);
 
   const bucket = new GeoBucket();
@@ -88,7 +94,21 @@ export function buildBaochuPagoda(
   // -------------------------------------------------------------------------
   // 1. Rock-footed terrace on the 宝石�?outcrop
   // -------------------------------------------------------------------------
-  bucket.add(mats.rock(), terraceGeometry(BASE_RADIUS + 5.2, 8, 1.5, 2, Math.PI / 8, 0.9));
+  const bedrock = mats.rock();
+  // Carry the octagonal terrace down into the sloping rock on each side.
+  const footing = new THREE.CylinderGeometry(9.91, 13.2, 1, 8, 3, true);
+  footing.rotateY(Math.PI / 8 - Math.PI / 2);
+  const rock = footing.attributes.position;
+  for (let i = 0; i < rock.count; i++) {
+    const t = 0.5 - rock.getY(i);
+    const x = rock.getX(i), z = rock.getZ(i);
+    const h = surface(position.x + x, position.z + z);
+    const scale = 1 + t * (0.1 + 0.09 * Math.sin(x + 0.76 * z));
+    rock.setXYZ(i, x * scale, 0.04 + t * Math.min(-4, h - groundY - 3), z * scale);
+  }
+  footing.computeVertexNormals();
+  bucket.add(bedrock, footing);
+  bucket.add(bedrock, terraceGeometry(BASE_RADIUS + 5.2, 8, 1.5, 2, Math.PI / 8, 0.9));
   bucket.add(stoneMat, terraceGeometry(BASE_RADIUS + 2.6, 8, BASE_HEIGHT, 3, Math.PI / 8, 0.55));
   // Low enclosure wall around the terrace �?the pagoda stands in a small yard.
   {
