@@ -225,6 +225,8 @@ export function buildCity(terrain: TerrainResult, data: CityData) {
   const palette = [0xe8ded0, 0xb8b6ab, 0xab9481, 0xd3be9c, 0xbfa493, 0xbac7cb, 0x99847c];
 
   for (const [id,, kind, height, source, points] of data.buildings) {
+    // The mapped octagonal footprint is the hand-built Baochu Pagoda itself.
+    if (id === 817478210) continue;
     const ring = unpack(points);
     box.setFromPoints(ring).getCenter(center);
     box.getSize(size);
@@ -272,7 +274,16 @@ export function buildCity(terrain: TerrainResult, data: CityData) {
       join(glass, ring, ring, eave - 5, eave - 1, tint);
       join(solid, ring, ring, eave - 1, eave, tint);
     } else {
-      join(walls, ring, ring, lower, eave, tint);
+      // Ribbon glazing on commercial floors and stone service cores
+      // divide long street elevations into bays rather than one window grid.
+      const commercial = !glazed && !residential && podium && h >= 15;
+      if (commercial && id % 2 === 0) {
+        const split = lower + walls.storey;
+        join(glass, ring, ring, lower, split, tint);
+        join(walls, ring, ring, split, eave, tint);
+      } else {
+        join(walls, ring, ring, lower, eave, tint);
+      }
       // Projecting coping and shop awnings break up long, flat elevations.
       if (x > 1150 && x < 3200 && !pitched && Math.abs(z) < 3200) {
         const trim = tint.clone().multiplyScalar(id % 3 ? 0.78 : 0.45);
@@ -286,6 +297,20 @@ export function buildCity(terrain: TerrainResult, data: CityData) {
             solid.quad(a, b, c, d, y, y, y, y, trim);
             solid.quad(d, c, c, d, y - thickness, y - thickness, y, y, trim);
           };
+          if (commercial && a.distanceTo(b) > 22) {
+            const bays = Math.max(2, Math.round(a.distanceTo(b) / (8 + id % 9)));
+            for (let k = 1; k < bays; k++) {
+              const half = (id % 3 === 1 ? 1.35 : 0.46) / a.distanceTo(b);
+              const u = a.clone().lerp(b, k / bays - half);
+              const v = a.clone().lerp(b, k / bays + half);
+              const l = u.clone().addScaledVector(outward, 0.44);
+              const r = v.clone().addScaledVector(outward, 0.44);
+              for (const [p, q] of [[u, l], [l, r], [r, v]]) {
+                solid.quad(p, q, q, p, lower, lower, eave, eave, trim, 0, true);
+              }
+              solid.quad(u, v, r, l, eave, eave, eave, eave, trim);
+            }
+          }
           ledge(eave, 0.38, 0.46);
           if (podium) ledge(lower, 1.4, 0.38);
         }

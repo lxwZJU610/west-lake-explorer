@@ -254,17 +254,19 @@ function fillHills(terrain: THREE.Group, basin: THREE.BufferGeometry, occupied?:
   for (let i = 0; i < index.count; i += 3) {
     a.fromBufferAttribute(p, index.getX(i));
     const distance = Math.hypot(a.x, a.z);
-    if (a.y < 15 || distance > 4250) continue;
+    if (distance > 4250) continue;
     b.fromBufferAttribute(p, index.getX(i + 1)).sub(a);
     c.fromBufferAttribute(p, index.getX(i + 2)).sub(a);
+    if (a.y + Math.max(0, b.y, c.y) < 9) continue;
     const area = Math.abs(b.x * c.z - b.z * c.x) / 2;
-    const samples = Math.floor(area / (135 + 0.000065 * (distance - 1600) ** 2) + rand());
+    const samples = Math.floor(area / (119 + 0.000055 * (distance - 1600) ** 2) + rand());
     for (let j = 0; j < samples; j++) {
       const t = Math.sqrt(rand()), u = rand();
       tree.position.copy(a).addScaledVector(b, t * u).addScaledVector(c, t * (1 - u));
       const { x, y, z } = tree.position;
       const patch = Math.sin(x / 97 + z / 68) + Math.cos(z / 83 - x / 42);
-      const forestEdge = 15 + 4 * patch + 3 * Math.sin(x / 19 + z / 28);
+      const forestEdge = 12 + 2.4 * patch + 2 * Math.sin(x / 19 + z / 28);
+      if (Math.hypot(x - ANCHORS.baochuta.x, z - ANCHORS.baochuta.z) < 13) continue;
       if (occupied?.(x, z) || y < forestEdge || Math.hypot(x - tower.x, z - tower.z) < 68) continue;
       const radius = (5.1 + 4.9 * rand()) * (1 + 0.055 * patch);
       tree.position.y += radius * 0.31;
