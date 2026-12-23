@@ -1,5 +1,5 @@
 import * as T from "three";
-import { Water, tiers } from "cozywater";
+import { Water, tiers, presets } from "cozywater";
 import type { EnvironmentFrame } from "../environment/EnvironmentController";
 import type { QualityTier } from "../core/types";
 import type { SceneManager } from "../scene/SceneManager";
@@ -11,8 +11,18 @@ import { extendGrid, trimGrid } from "./cozyGrid";
 export async function buildCozyLake(manager: SceneManager, camera: T.PerspectiveCamera,
   tier: QualityTier) {
   const {scene, renderer} = manager;
+  // Opt-in optical calibration. Leave wave forcing and native lake defaults intact.
+  const tinted = new URLSearchParams(location.search).get("tint") === "west";
   const lake = new Water({
-    renderer, scene, camera, bounds: cozyBounds, level: 0, preset: "lake",
+    renderer, scene, camera, bounds: cozyBounds, level: 0,
+    preset: tinted ? {
+      ...presets.lake,
+      shallow: "#648974",
+      deep: "#315d50",
+      absorb: 1.12,
+      mirrorBoost: 0.18,
+      reflection: 0.88,
+    } : "lake",
     quality: {...tiers[tier], density: 1, foamMap: 0},
     shore: {source: {baked}}, wake: false, reflection: false,
   });
@@ -21,6 +31,7 @@ export async function buildCozyLake(manager: SceneManager, camera: T.Perspective
   try {
     await lake.ready;
     mesh.name = "CozyLake";
+    mesh.userData.tint = tinted ? "west" : "native";
     mesh.material.defaultDepth = 0;
     mesh.userData.radius = extendGrid(mesh.geometry, camera.far * 1.05);
   } catch (error) {
