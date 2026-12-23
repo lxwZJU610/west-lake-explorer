@@ -1300,9 +1300,9 @@ async function boot(): Promise<void> {
   const reflection = createPlanarReflection(
     scene.renderer,
     {
-      resolutionScale: tierName === "high" ? 0.5 : tierName === "medium" ? 0.4 : 0.25,
+      resolutionScale: tierName === "high" ? 0.68 : tierName === "medium" ? 0.5 : 0.25,
       updateIntervalMs: tierName === "low" ? 250 : 110,
-      movementThreshold: 4,
+      movementThreshold: 0.32,
     },
     0
   );
@@ -1397,13 +1397,21 @@ async function boot(): Promise<void> {
     // Keep the shadow frustum around what the camera is looking at, and keep
     // the water's sun highlight synced to the active light.
     if (world) {
-      world.lighting.followTarget(rig.controls.target.x, rig.controls.target.z);
+      const camera = rig.camera.position;
+      const target = rig.controls.target;
+      const weight = Math.min(1, 82 / Math.max(1, camera.distanceTo(target)));
+      world.lighting.followTarget(
+        camera.x + (target.x - camera.x) * weight,
+        camera.z + (target.z - camera.z) * weight
+      );
       world.water.setSunDirection(world.lighting.sunDirection);
     }
 
 
     // Update the reflection BEFORE the main render, and only when it is due.
-    if (reflectionEnabled) reflection.update(scene.renderer, scene.scene, rig.camera);
+    if (reflectionEnabled) {
+      reflection.update(scene.renderer, scene.scene, rig.camera, env.horizon, env.sunIntensity);
+    }
     if (world) {
       world.water.setReflection(
         reflection.texture,

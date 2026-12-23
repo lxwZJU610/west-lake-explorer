@@ -930,33 +930,48 @@ export async function buildVegetation(
       const sway = swayEnabled ? spec.sway : 0;
 
       if (spec.splitChannels) {
-        // Near-lake trees: detailed trunk + canopy when the camera is close.
-        addMesh(
-          `${spec.label}${variantTag}-canopy-near`,
-          geometry.canopy,
-          canopyMat,
-          near,
-          DETAILED_TIER,
-          { sway, height: geometry.height, castsShadow: spec.castsShadow }
-        );
-        const source = spec.key === "willow" && options.grove?.getObjectByName("Willow" + v);
-        const willow = source instanceof THREE.Mesh ? source : undefined;
-        if (willow) {
-          // Match the generated crown's lean and height, including custom placement seeds.
-          const trunk = willow.geometry as THREE.BufferGeometry;
-          trunk.applyMatrix4(new THREE.Matrix4().set(
+        // Match each Blender stem and its crown to the same procedural LOD silhouette.
+        const key = spec.key + v;
+        const stem = options.grove?.getObjectByName(key + "Stem");
+        const crown = options.grove?.getObjectByName(key + "Crown");
+        let leaves = geometry.canopy;
+        let bark = geometry.trunk;
+        let leafSurface = canopyMat;
+        let stemSurface = trunkMaterial;
+        if (stem instanceof THREE.Mesh && crown instanceof THREE.Mesh) {
+          const height = spec.key === "pine" ? 11 : spec.key === "peach" ? 4.6 : 9;
+          const transform = new THREE.Matrix4().set(
             1, (geometry.crownX ?? 0) / 6, 0, 0,
-            0, (geometry.height - 3) / 6, 0, 0,
+            0, geometry.height / height, 0, 0,
             0, 0, 1, 0,
             0, 0, 0, 1
-          ));
-          ownGeometry(trunk);
-          inst.ownMaterial(willow.material);
+          );
+          bark = stem.geometry.applyMatrix4(transform);
+          leaves = crown.geometry.applyMatrix4(transform);
+          ownGeometry(bark);
+          ownGeometry(leaves);
+          stemSurface = stem.material;
+          // Sway uniforms belong to one variant, while the bark is shared.
+          leafSurface = crown.material.clone();
+          leafSurface.name = key + "-leaves";
+          leafSurface.onBeforeCompile = shader => {
+            shader.fragmentShader = shader.fragmentShader.replace(
+              "#include <lights_fragment_end>",
+              `#include <lights_fragment_end>
+              #if NUM_DIR_LIGHTS > 0
+                float throughLeaf = max(0.0, -dot(normal, directionalLights[0].direction));
+                reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.85, 1.0, 0.54)
+                  * directionalLights[0].color * (throughLeaf * 0.085);
+              #endif`
+            );
+          };
+          inst.ownMaterial(stemSurface);
+          inst.ownMaterial(leafSurface);
         }
-        addMesh(`${spec.label}${variantTag}-trunk-near`, willow ? willow.geometry : geometry.trunk,
-          willow ? willow.material : trunkMaterial, near, DETAILED_TIER, {
-          castsShadow: spec.castsShadow,
-        });
+        addMesh(`${spec.label}${variantTag}-canopy-near`, leaves, leafSurface, near, DETAILED_TIER,
+          { sway, height: geometry.height, castsShadow: spec.castsShadow });
+        addMesh(`${spec.label}${variantTag}-trunk-near`, bark, stemSurface, near, DETAILED_TIER,
+          { castsShadow: spec.castsShadow });
         // Mid-range trunks and crowns must share one distance band.
         addMesh(
           `${spec.label}${variantTag}-lod1`,

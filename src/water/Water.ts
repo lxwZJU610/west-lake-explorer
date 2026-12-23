@@ -1000,28 +1000,11 @@ export function buildWater(
         //
         // The FFT needs the FLAT grid position for its lookup, so it is read from
         // position.xz before any displacement is applied.
-        if (uFftEnabled > 0.5) {
-          // VERTICAL DISPLACEMENT ONLY.
-          //
-          // Ultra-Water also applies horizontal choppy displacement
-          // (transformed.xz += fftChop), which is physically correct: real waves do pull the
-          // surface sideways and sharpen crests. But it BREAKS THIS MESH.
-          //
-          // The surface is one big triangulated sheet with polygonOffset applied to win the
-          // depth test against the lake bed. Horizontal displacement moves every vertex
-          // sideways by a different amount, which opens hairline gaps between adjacent
-          // triangles along any line where the displacement field changes fast. Through
-          // those gaps the dark bed shows, and the result is a visible straight seam running
-          // across the lake — exactly the "分界线" the user reported.
-          //
-          // Vertically displaced triangles still share their edges perfectly (the height
-          // field is continuous and sampled at identical positions), so height alone cannot
-          // tear the sheet. The choppy look is preserved through the normal instead, which
-          // is what actually sharpens the shading.
-          transformed.y += fftHeight(position.xz);
-        } else {
-          transformed.y += lakeWaveHeight(position.xz);
-        }
+        // Vertical waves only. At grazing distances the triangles cannot resolve
+        // short waves, so fade height while retaining per-pixel ripple normals.
+        float eyeRange = length(cameraPosition.xz - (modelMatrix * vec4(position, 1.0)).xz);
+        float waveHeight = uFftEnabled > 0.5 ? fftHeight(position.xz) : lakeWaveHeight(position.xz);
+        transformed.y += waveHeight * (1.0 - smoothstep(25.0, 110.0, eyeRange));
       `
       );
 
@@ -1275,6 +1258,8 @@ export function buildWater(
       .replace(
         "#include <opaque_fragment>",
         /* glsl */ `
+        // Limit isolated PBR hotspots before adding the reflected sky and solar glint.
+        outgoingLight /= 1.0 + max(max(outgoingLight.r, outgoingLight.g), outgoingLight.b) * 1.35;
         #include <opaque_fragment>
 
         // =====================================================================
@@ -1392,41 +1377,8 @@ export function buildWater(
           if (reflUV.x > 0.0 && reflUV.x < 1.0 && reflUV.y > 0.0 && reflUV.y < 1.0) {
             vec3 reflCol = texture2D(uReflectionMap, reflUV).rgb * uReflectionGain;
 
-            // Fresnel: strong at grazing angles, weak looking down.
-            //
-            // Real water at very low camera angles IS dominated by sky
-            // reflection. But a fully white lake reads as "broken", so the
-            // reflected term is capped and strongly tinted by the water body.
-            // The cap keeps the lake recognisably a lake at every angle while
-            // still showing the sky and hills in it.
+            // Schlick reflectance with a roughness-dependent grazing peak.
             float cosTheta = clamp(dot(Nv, Vv), 0.0, 1.0);
-            // Stronger grazing-angle response: real water at 5-10 degrees above
-            // the surface reflects 40-60% of the sky, and the old 0.40 cap made
-            // the lake look like matte paint at exactly the angle from which a
-            // lakeside scene is usually viewed.
-            // 0.58 -> 0.52 (a small trim, not a slash).
-            //
-            // 0.34 was tried first and killed every highlight: the lake became a flat dark
-            // green slab with no reflection at all, which is worse than the plastic look it
-            // replaced. Water needs its sky reflection to read as water.
-            // FULL SCHLICK FRESNEL, ROUGHNESS-AWARE.
-            //
-            // The previous form was 0.02 + 0.52 * pow(1 - cos, 5) — Schlick's curve with
-            // the exponent hard-wired to 5 and F0 clamped at 0.52 instead of the physical
-            // 0.02. Two consequences, both visible in the baseline screenshots:
-            //
-            //   * the grazing peak was capped at 0.54 total, so at eye level across the lake
-            //     the water never approached the ~0.6-0.9 reflectance real water shows — it
-            //     stayed a flat teal sheet with bright patches where the planar reflection
-            //     happened to land;
-            //   * nothing about roughness entered, so a choppy (rough) surface reflected
-            //     exactly as much as a glassy one. That is what makes rough water read as
-            //     plastic.
-            //
-            // Schlick with the real dielectric F0 (0.02 for water, n = 1.333) plus a
-            // roughness term: rougher surfaces scatter the grazing lobe, lowering its peak
-            // and widening it. roughSq is the material roughness squared, which is how
-            // microfacet theory relates alpha to the visible lobe.
             float F0 = 0.02;
             float roughSq = uSurfaceRoughness * uSurfaceRoughness;
             // Grazing peak pulled toward F0 as roughness rises (rough surfaces lose the
@@ -1449,37 +1401,11 @@ export function buildWater(
 
             reflCol *= mix(vec3(1.0), bodyTint * 1.35, 0.18);
 
-            // Soft border fade.
-            //
-            // The reflection render target does not cover the whole screen, so
-            // near its edges the projected lookup becomes invalid. Fading the
-            // contribution out at the border is what stops the target's
-            // rectangle from appearing as a hard bright band lying across the
-            // lake (a very visible artefact).
-            // WIDER BORDER FADE.
-            //
-            // 0.14/0.86 left a visible bright rectangle lying on the lake near the edges of
-            // the reflection target — the projected UV reaches the target's border, clamps,
-            // and smears one bright edge texel across a large screen area. Widening the fade
-            // to 0.3/0.7 makes the reflection dissolve gradually toward the border instead of
-            // ending at a hard line.
-            vec2 edge =
-              smoothstep(vec2(0.0), vec2(0.3), reflUV) *
-              (1.0 - smoothstep(vec2(0.7), vec2(1.0), reflUV));
-            float edgeFade = edge.x * edge.y;
-
-            gl_FragColor.rgb = mix(
-              gl_FragColor.rgb,
-              reflCol,
-              // 0.45 -> 0.32.
-              //
-              // Even at 0.45 the mirror term was the brightest thing on the surface, so the
-              // lake read as polished metal. Real water at a lake-viewing angle returns a
-              // substantial part of the sky, but that light is DIFFUSE — it is scattered by
-              // the wave slopes, not bounced cleanly. Lowering the ceiling and leaning on
-              // the body colour is what turns it from mirror into water.
-              clamp(reflAmount, 0.0, 0.32) * edgeFade
-            );
+            // Only soften the outer seam of the reflected frustum.
+            vec2 border = min(reflUV, 1.0 - reflUV);
+            float edgeFade = smoothstep(0.0, 0.085, min(border.x, border.y));
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, reflCol,
+              min(reflAmount, 0.73) * edgeFade);
           }
         }
 

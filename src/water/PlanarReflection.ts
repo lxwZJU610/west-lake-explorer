@@ -63,7 +63,7 @@ export interface PlanarReflection {
   /** Matrix used to project world positions into reflection UV space. */
   textureMatrix: THREE.Matrix4;
   /** Call once per frame; decides internally whether to re-render. */
-  update: (renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera) => void;
+  update: (renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, horizon?: number, sunlight?: number) => void;
   /** Resize the internal target (call on canvas resize). */
   setSize: (width: number, height: number) => void;
   /** Enable/disable entirely (e.g. on the low quality tier). */
@@ -82,23 +82,18 @@ export function createPlanarReflection(
   waterLevel = 0
 ): PlanarReflection {
   const resolutionScale = options.resolutionScale ?? 0.5;
-  // 110 ms -> 160 ms.
-  //
-  // A planar reflection renders the ENTIRE scene a second time. At 110 ms that happened
-  // roughly nine times a second, and each reflection frame is a full pass: measured on Iris
-  // Xe the reflection accounted for a large share of the frame whenever it fired, producing
-  // the periodic stutter rather than a uniform slow frame rate.
-  //
-  // 160 ms is ~6 Hz. A lake surface at this scale moves slowly and the reflection is blurred
-  // by the water normals anyway, so the reduction is not visible; what IS visible is the
-  // stutter going away.
+  // Throttle changes in daylight while the camera is at rest.
   const updateInterval = options.updateIntervalMs ?? 160;
   const moveThreshold = options.movementThreshold ?? 4;
 
   let target: THREE.WebGLRenderTarget | null = null;
   let enabled = true;
   let lastUpdate = 0;
+  let lastHorizon = -1;
+  let lastSunlight = -1;
+  let lastFov = -1;
   const lastCamPos = new THREE.Vector3(NaN, NaN, NaN);
+  const dir = new THREE.Vector3();
   const lastCamDir = new THREE.Vector3(NaN, NaN, NaN);
 
   // Scratch objects, allocated once (this runs every frame).
@@ -121,10 +116,8 @@ export function createPlanarReflection(
       type: THREE.HalfFloatType,
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
-      // No depth buffer: the reflection is sampled as a colour texture only, never depth
-      // tested. Allocating one doubles the target's memory and forces the driver to clear
-      // and store depth for every reflection pass.
-      depthBuffer: false,
+      // Reflected treetops and buildings must occlude the hills behind them.
+      depthBuffer: true,
       stencilBuffer: false,
       generateMipmaps: false,
     });
@@ -160,21 +153,15 @@ export function createPlanarReflection(
     const tgt = ensureTarget(renderer.domElement.width, renderer.domElement.height);
     if (!tgt) return;
 
-    reflectorWorldPosition.setFromMatrixPosition(camera.matrixWorld);
-    // The water plane is horizontal at y = waterLevel.
+    // The mirror plane must pass through the lake, never through the camera.
+    // Otherwise the reflection vector is zero and the virtual eye stays above water.
+    reflectorWorldPosition.set(0, waterLevel, 0);
     normal.set(0, 1, 0);
-    reflectorPlane.setFromNormalAndCoplanarPoint(normal, new THREE.Vector3(0, waterLevel, 0));
-
+    reflectorPlane.setFromNormalAndCoplanarPoint(normal, reflectorWorldPosition);
     cameraWorldPosition.setFromMatrixPosition(camera.matrixWorld);
-    rotationMatrix.extractRotation(camera.matrixWorld);
-
-    view.subVectors(reflectorWorldPosition, cameraWorldPosition);
-    // If the camera is below the water, skip (nothing sensible to reflect).
-    if (view.dot(normal) > 0) return;
-
-    view.reflect(normal).negate();
-    view.add(reflectorWorldPosition);
-
+    if (cameraWorldPosition.y <= waterLevel) return;
+    view.copy(cameraWorldPosition);
+    view.y = 2 * waterLevel - view.y;
     rotationMatrix.extractRotation(camera.matrixWorld);
     lookAtPosition.set(0, 0, -1);
     lookAtPosition.applyMatrix4(rotationMatrix);
@@ -192,6 +179,8 @@ export function createPlanarReflection(
     virtualCamera.far = camera.far;
     virtualCamera.near = camera.near;
     virtualCamera.fov = camera.fov;
+    // Leave room for ripple displacement and border fading outside the visible lake.
+    virtualCamera.zoom = camera.zoom * 0.8;
     virtualCamera.aspect = camera.aspect;
     // The scene's content is authored on the DEFAULT layer (0), so the virtual
     // camera must render layer 0. Objects that must not appear in the
@@ -268,25 +257,14 @@ export function createPlanarReflection(
       return target;
     },
     textureMatrix,
-    update(_renderer, scene, camera) {
+    update(_renderer, scene, camera, horizon = 0, sunlight = 0) {
       // `_renderer` is accepted for API symmetry but the closure's `renderer`
       // (the same object) is what the render path uses.
       if (!enabled) return;
       const now = performance.now();
 
-      // MOVE DETECTION RUNS FIRST, AND A MOVING CAMERA BYPASSES THE TIME GATE.
-      //
-      // The old order checked the time gate BEFORE looking at whether
-      // the camera had moved. With a 110 ms interval that meant the reflection texture was
-      // at most ~9 fps while the main view ran at 30-60 fps — so during a scroll-zoom (where
-      // the camera moves fast) the reflected image lagged several frames behind, which is
-      // exactly the ghosting the user reported.
-      //
-      // Now: if the camera moved appreciably, refresh immediately regardless of the timer.
-      // The time gate only applies to the idle case, where the reflection is genuinely
-      // static and re-rendering it would be wasted work.
+      // Motion bypasses the lighting throttle to avoid dragging a stale reflection.
       camera.getWorldPosition(cameraWorldPosition);
-      const dir = new THREE.Vector3();
       camera.getWorldDirection(dir);
 
       const moved =
@@ -294,14 +272,12 @@ export function createPlanarReflection(
         cameraWorldPosition.distanceTo(lastCamPos) > moveThreshold ||
         dir.dot(lastCamDir) < 0.9995;
 
-      // Not moving: nothing will change, so the timer is irrelevant.
-      if (!moved) return;
-      // Moving fast is precisely when a stale reflection shows as a ghost, so the time
-      // gate is bypassed here. (The idle case is already handled by the early return.)
-      void updateInterval;
-
+      const lightChanged = horizon !== lastHorizon || Math.abs(sunlight - lastSunlight) > 0.01;
+      if (!moved && camera.getEffectiveFOV() === lastFov && camera.aspect === virtualCamera.aspect && (!lightChanged || now - lastUpdate < updateInterval)) return;
       lastUpdate = now;
-      void lastUpdate;
+      lastHorizon = horizon;
+      lastSunlight = sunlight;
+      lastFov = camera.getEffectiveFOV();
       lastCamPos.copy(cameraWorldPosition);
       lastCamDir.copy(dir);
 
@@ -309,6 +285,7 @@ export function createPlanarReflection(
       renderReflection(scene, camera);
     },
     setSize(w, h) {
+      lastFov = -1;
       // Recreate the target at the new viewport size x resolutionScale.
       const tw = Math.max(2, Math.floor(w * resolutionScale));
       const th = Math.max(2, Math.floor(h * resolutionScale));
@@ -316,6 +293,7 @@ export function createPlanarReflection(
       else target.setSize(tw, th);
     },
     setEnabled(v) {
+      if (v && !enabled) lastFov = -1;
       enabled = v;
     },
     dispose() {

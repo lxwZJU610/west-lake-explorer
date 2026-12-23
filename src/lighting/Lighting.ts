@@ -475,16 +475,16 @@ export function buildLighting(scene: THREE.Scene, renderer: THREE.WebGLRenderer)
   const sun = new THREE.DirectionalLight(0xfff6e8, 2.6);
   sun.name = "sun";
   sun.castShadow = true;
-  const shadowSize = 1400;
+  const shadowSize = 185;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.left = -shadowSize;
   sun.shadow.camera.right = shadowSize;
   sun.shadow.camera.top = shadowSize;
   sun.shadow.camera.bottom = -shadowSize;
-  sun.shadow.camera.near = 200;
-  sun.shadow.camera.far = 7000;
-  sun.shadow.bias = -0.0006;
-  sun.shadow.normalBias = 1.1;
+  sun.shadow.camera.near = 2800;
+  sun.shadow.camera.far = 4400;
+  sun.shadow.bias = -0.000065;
+  sun.shadow.normalBias = 0.14;
   scene.add(sun);
   scene.add(sun.target);
 
@@ -610,9 +610,9 @@ export function buildLighting(scene: THREE.Scene, renderer: THREE.WebGLRenderer)
     // unaffected because ambientIntensity is already ~1.06-1.22 there and the exposure and
     // sun dominate; at night this is the difference between "dark" and "invisible".
     ambient.intensity = f.ambientIntensity * (f.night > 0.5 ? 0.95 : 0.55);
-    hemi.color.setHex(f.zenith);
-    hemi.groundColor.setHex(f.ambientColor);
-    hemi.intensity = f.ambientIntensity * 0.5;
+    hemi.color.setHex(f.zenith).lerp(ambient.color, 0.36);
+    hemi.groundColor.setHex(f.ambientColor).multiply(new THREE.Color(0.61, 0.68, 0.46));
+    hemi.intensity = f.ambientIntensity * (0.88 - 0.38 * f.night);
     rim.color.setHex(f.zenith);
     rim.intensity = 0.1 * (1 - f.night * 0.7);
 

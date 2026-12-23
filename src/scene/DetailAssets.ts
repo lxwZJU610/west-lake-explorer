@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { ANCHORS } from "../config/pois";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
 const surfaceNames = {
@@ -25,12 +26,14 @@ async function loadMaps(surface: string): Promise<Maps> {
 export async function loadDetails() {
   const loader = new GLTFLoader();
   const surfaces = new Set([...Object.values(surfaceNames), "forest_ground_04"]);
-  const [tower, grove, entries] = await Promise.all([
+  const [tower, grove, forest, entries] = await Promise.all([
     loader.loadAsync("./models/leifeng.glb"),
     loader.loadAsync("./models/grove.glb"),
+    loader.loadAsync("./models/forest.glb"),
     Promise.all([...surfaces].map(async (s) => [s, await loadMaps(s)] as const)),
   ]);
   const maps = new Map(entries);
+  grove.scene.add(forest.scene);
   const configured = new Set<THREE.Material>();
   for (const group of [tower.scene, grove.scene]) {
     group.traverse((mesh) => {
@@ -65,6 +68,7 @@ export function detailTerrain(terrain: THREE.Group, assets: Awaited<ReturnType<t
   ground.normalScale.setScalar(0.48);
   ground.color.setRGB(5, 6.8, 8);
   const { position, normal } = basin.geometry.attributes;
+  fillHills(terrain, basin.geometry, ground.map!);
   const matrices: THREE.Matrix4[] = [];
   const transform = new THREE.Object3D();
   let seed = 610;
@@ -85,4 +89,70 @@ export function detailTerrain(terrain: THREE.Group, assets: Awaited<ReturnType<t
   rocks.receiveShadow = true;
   matrices.forEach((m, i) => rocks.setMatrixAt(i, m));
   terrain.add(rocks);
+}
+
+// Fill the gaps between individual trees with a continuous upper canopy on steep hills.
+// Sampling triangles in proportion to their area keeps density independent of grid resolution.
+function fillHills(terrain: THREE.Group, basin: THREE.BufferGeometry, map: THREE.Texture) {
+  const index = basin.index;
+  if (!index) return;
+  const p = basin.attributes.position;
+  const rand = (() => {
+    let seed = 719;
+    return () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  })();
+  const a = new THREE.Vector3(), b = a.clone(), c = a.clone();
+  const tree = new THREE.Object3D();
+  const tint = new THREE.Color();
+  const crown = new THREE.IcosahedronGeometry(1, 0);
+  const { position, normal, uv } = crown.attributes;
+  for (let i = 0; i < position.count; ++i) {
+    a.fromBufferAttribute(position, i);
+    normal.setXYZ(i, a.x * 0.74, a.y + 0.38, a.z * 0.74);
+    uv.setXY(i, uv.getX(i) * 26, uv.getY(i) * 26);
+    a.multiplyScalar(1 + 0.15 * Math.sin(a.x * 4 + a.z * 7));
+    position.setXYZ(i, a.x, a.y, a.z);
+  }
+  const material = new THREE.MeshStandardMaterial({ map, roughness: 1 });
+  // Partition into cullable tiles. Sample every eligible triangle, avoiding a
+  // hard cut through the final ridge when one global instance budget fills up.
+  const tiles = new Map<string, number[]>();
+  const tower = ANCHORS.leifeng;
+  for (let i = 0; i < index.count; i += 3) {
+    a.fromBufferAttribute(p, index.getX(i));
+    const distance = Math.hypot(a.x, a.z);
+    if (a.y < 24 || distance > 4250) continue;
+    b.fromBufferAttribute(p, index.getX(i + 1)).sub(a);
+    c.fromBufferAttribute(p, index.getX(i + 2)).sub(a);
+    const area = Math.abs(b.x * c.z - b.z * c.x) / 2;
+    const samples = Math.floor(area / (135 + 0.000065 * (distance - 1600) ** 2) + rand());
+    for (let j = 0; j < samples; j++) {
+      const t = Math.sqrt(rand()), u = rand();
+      tree.position.copy(a).addScaledVector(b, t * u).addScaledVector(c, t * (1 - u));
+      const { x, y, z } = tree.position;
+      const patch = Math.sin(x / 97 + z / 68) + Math.cos(z / 83 - x / 42);
+      if (y < 26 + 5 * patch || patch < -1.64 || Math.hypot(x - tower.x, z - tower.z) < 68) continue;
+      const radius = 4.5 + 4.2 * rand();
+      tree.position.y += radius * 0.49;
+      tree.scale.set(radius * 1.28, radius * (0.92 + rand() * 0.55), radius);
+      tree.rotation.set(rand() * 0.3, rand() * Math.PI * 2, rand() * 0.25);
+      tree.updateMatrix();
+      tint.setRGB(0.29 + rand() * 0.14, 0.78 + patch * 0.08, 0.43);
+      tint.multiplyScalar(0.55 + rand() * 0.63);
+      const key = Math.floor(x / 640) + "," + Math.floor(z / 640);
+      let tile = tiles.get(key);
+      if (!tile) tiles.set(key, tile = []);
+      tile.push(...tree.matrix.elements, tint.r, tint.g, tint.b);
+    }
+  }
+  for (const tile of tiles.values()) {
+    const crowns = new THREE.InstancedMesh(crown, material, tile.length / 19);
+    crowns.name = "hill-canopy";
+    crowns.receiveShadow = true;
+    for (let i = 0; i < crowns.count; i++) {
+      crowns.setMatrixAt(i, tree.matrix.fromArray(tile, i * 19));
+      crowns.setColorAt(i, tint.fromArray(tile, i * 19 + 16));
+    }
+    terrain.add(crowns);
+  }
 }
