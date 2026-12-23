@@ -120,17 +120,3 @@ a {
 .export-list::-webkit-scrollbar-track {
   background: transparent;
 }
-
-/* ---------------------------------------------------------------------------
-   NETLIFY BADGE CLEARANCE
-   ---------------------------------------------------------------------------
-   The host injects a "Powered by Netlify" badge pinned to bottom: 9px. It is about 34 px
-   tall including its margin, so bottom-anchored UI needs ~46 px of extra clearance or the
-   badge sits on top of it. Applied on touch/small screens, where the bottom bar and the
-   weather sheet are the things that collide.
-   --------------------------------------------------------------------------- */
-@media (pointer: coarse), (max-width: 900px) {
-  :root {
-    --netlify-badge: 46px;
-  }
-}

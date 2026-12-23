@@ -22,7 +22,7 @@
 
 **结论：即使花钱买云 GPU，你也拿不到 90fps 的视觉——因为视频流本身封顶 60fps。**
 
-部署指南已写在 `docs/DEPLOY.md`（含 Netlify Drop 一键拖拽、GitHub Pages、Vercel 三种方式）。
+当前正式发布流程见 [GitHub Pages 部署指南](DEPLOY.md)。
 
 ---
 

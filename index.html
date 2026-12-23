@@ -15,7 +15,7 @@
       property="og:description"
       content="基于真实地理数据的杭州西湖三维数字景观，可在浏览器中实时漫游：雷峰塔、断桥、苏堤、三潭印月与环湖山水。"
     />
-    <meta property="og:url" content="https://west-lake-explorer.netlify.app/" />
+    <meta property="og:url" content="https://lxwzju610.github.io/west-lake-explorer/" />
     <meta
       property="og:image"
       content="https://raw.githubusercontent.com/lxwZJU610/west-lake-explorer/main/docs/images/hero.jpg"
@@ -90,17 +90,6 @@
   --safe-r: env(safe-area-inset-right, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
 
-  /**
-   * Extra bottom clearance for the Netlify site badge.
-   *
-   * Netlify injects a "Powered by Netlify" badge pinned at bottom:9px on any site it hosts.
-   * On a phone that badge sat directly on top of the weather sheet and the view-mode bar,
-   * making both partly untappable. Rather than hiding somebody else's badge, the layout
-   * reserves room for it: every bottom-anchored element adds this on top of --safe-b.
-   *
-   * Zero by default so a self-hosted build is unaffected.
-   */
-  --netlify-badge: 0px;
   --safe-l: env(safe-area-inset-left, 0px);
 }
 
@@ -228,20 +217,6 @@ a {
   background: transparent;
 }
 
-/* ---------------------------------------------------------------------------
-   NETLIFY BADGE CLEARANCE
-   ---------------------------------------------------------------------------
-   The host injects a "Powered by Netlify" badge pinned to bottom: 9px. It is about 34 px
-   tall including its margin, so bottom-anchored UI needs ~46 px of extra clearance or the
-   badge sits on top of it. Applied on touch/small screens, where the bottom bar and the
-   weather sheet are the things that collide.
-   --------------------------------------------------------------------------- */
-@media (pointer: coarse), (max-width: 900px) {
-  :root {
-    --netlify-badge: 46px;
-  }
-}
-
 /* ---- hud.css ---- */
 /* =============================================================================
    HUD overlay: layout, panels, buttons
@@ -334,6 +309,16 @@ a {
   /* The trailing letter-spacing pushes glyphs left of centre; nudge back. */
   margin-left: 0.3em;
 }
+
+.build-sha {
+  font: 11px/1.2 monospace;
+  letter-spacing: normal;
+  color: var(--accent-soft);
+  margin-left: 6px;
+  vertical-align: middle;
+  text-decoration: none;
+}
+.build-sha:hover { text-decoration: underline; }
 
 .title-en {
   margin-top: 5px;
@@ -460,7 +445,7 @@ a {
 .panel-info {
   position: absolute;
   left: calc(var(--safe-l) + 14px);
-  bottom: calc(var(--safe-b) + var(--netlify-badge) + 64px);
+  bottom: calc(var(--safe-b) + 64px);
   width: min(380px, calc(100vw - 28px));
   max-height: min(40vh, 340px);
   padding: var(--pad);
@@ -542,7 +527,7 @@ a {
 .panel-presets {
   position: absolute;
   left: 50%;
-  bottom: calc(var(--safe-b) + var(--netlify-badge) + 16px);
+  bottom: calc(var(--safe-b) + 16px);
   transform: translateX(-50%);
   display: flex;
   align-items: center;
@@ -686,7 +671,7 @@ a {
 .stats {
   position: absolute;
   right: calc(var(--safe-r) + 14px);
-  bottom: calc(var(--safe-b) + var(--netlify-badge) + 48px);
+  bottom: calc(var(--safe-b) + 48px);
   font-family: var(--font-mono);
   font-size: 10px;
   letter-spacing: 0.04em;
@@ -700,7 +685,7 @@ a {
 .attribution {
   position: absolute;
   right: calc(var(--safe-r) + 14px);
-  bottom: calc(var(--safe-b) + var(--netlify-badge) + 14px);
+  bottom: calc(var(--safe-b) + 14px);
   font-size: 9.5px;
   letter-spacing: 0.04em;
   color: var(--ink-300);
@@ -863,7 +848,7 @@ a {
   }
 
   .panel-info {
-    bottom: calc(var(--safe-b) + var(--netlify-badge) + 60px);
+    bottom: calc(var(--safe-b) + 60px);
     width: min(340px, calc(100vw - 28px));
   }
 }
@@ -923,7 +908,7 @@ a {
     right: auto;
     left: calc(var(--safe-l) + 10px);
     right: calc(var(--safe-r) + 10px);
-    bottom: calc(var(--safe-b) + var(--netlify-badge) + 10px);
+    bottom: calc(var(--safe-b) + 10px);
     left: calc(var(--safe-l) + 10px);
     width: auto;
     flex-wrap: wrap;
@@ -938,19 +923,19 @@ a {
   .panel-info {
     left: calc(var(--safe-l) + 10px);
     right: calc(var(--safe-r) + 10px);
-    bottom: calc(var(--safe-b) + var(--netlify-badge) + 50px);
+    bottom: calc(var(--safe-b) + 50px);
     width: auto;
     max-height: 42vh;
   }
 
   .stats {
     right: calc(var(--safe-r) + 10px);
-    bottom: calc(var(--safe-b) + var(--netlify-badge) + 92px);
+    bottom: calc(var(--safe-b) + 92px);
   }
 
   .attribution {
     right: calc(var(--safe-r) + 10px);
-    bottom: calc(var(--safe-b) + var(--netlify-badge) + 52px);
+    bottom: calc(var(--safe-b) + 52px);
     font-size: 9px;
   }
 
@@ -1498,7 +1483,7 @@ a {
   .env-panel {
     right: 8px;
     left: 8px;
-    bottom: calc(var(--safe-b) + var(--netlify-badge) + 8px);
+    bottom: calc(var(--safe-b) + 8px);
     width: auto;
     max-height: 55vh;
     font-size: 12px;
@@ -1556,7 +1541,7 @@ a {
              Title / masthead (top-left)
              --------------------------------------------------------------- -->
         <div id="panel-title" class="panel panel-title ui-interactive">
-          <h1 class="title-zh">西湖漫游</h1>
+          <h1 class="title-zh">西湖漫游<span class="build-sha" id="build-sha">本地</span></h1>
           <p class="title-en">West Lake Explorer</p>
           <p class="title-sub">杭州 · 三维数字景观</p>
         </div>

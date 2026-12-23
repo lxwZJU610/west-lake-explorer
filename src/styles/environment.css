@@ -167,7 +167,7 @@
   .env-panel {
     right: 8px;
     left: 8px;
-    bottom: calc(var(--safe-b) + var(--netlify-badge) + 8px);
+    bottom: calc(var(--safe-b) + 8px);
     width: auto;
     max-height: 55vh;
     font-size: 12px;

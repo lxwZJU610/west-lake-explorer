@@ -1,108 +1,51 @@
-/**
- * Service worker: cache the app shell so a second visit starts instantly.
- *
- * WHY
- * ---
- * This scene ships ~1.5 MB of JavaScript plus its textures. On a cold load the browser
- * spends most of the time downloading and parsing that, and the world build then runs on
- * top of it. The user hit the boot watchdog on a slow machine, so the download half of the
- * problem needs fixing too: once the shell is cached, a repeat visit skips the network
- * entirely and goes straight to building the world.
- *
- * STRATEGY
- * --------
- *   * Precache the HTML, the two JS bundles and the leaf textures on install.
- *   * Cache-first for those immutable, hashed assets (their names change on every build,
- *     so a cached entry is by definition still correct).
- *   * Network-first for the HTML document, falling back to cache — that way a new build
- *     with new hashed asset names is picked up immediately instead of being shadowed by
- *     a stale shell.
- *   * Everything else (there is nothing else today) passes straight through.
- *
- * The cache version is bumped whenever the precache list changes shape, and old caches are
- * deleted on activate so a stale copy can never accumulate.
- */
+// The build stamps this file as well as index.html to trigger an update on release.
+const revision = "__RELEASE_SHA__";
+const scope = self.registration.scope;
+const prefix = "west-lake:" + scope + ":";
+const nameForBuild = prefix + revision;
+const index = new URL("index.html", scope).href;
 
-const CACHE = "west-lake-v1";
-
-/** Files fetched at install. Hashed names are injected by the build step. */
-const PRECACHE = [
-  "./",
-  "./index.html",
-  "./textures/foliage/leaf-color.jpg",
-  "./textures/foliage/leaf-normal.jpg",
-  "./textures/foliage/leaf-opacity.jpg",
-  "./textures/foliage/leaf-roughness.jpg",
-];
-
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    (async () => {
-      const cache = await caches.open(CACHE);
-      // `addAll` fails the whole install if any single entry 404s, which would silently
-      // disable offline caching entirely. Add them individually so one missing file does
-      // not take the rest down.
-      await Promise.all(
-        PRECACHE.map((url) => cache.add(url).catch(() => undefined))
-      );
-      await self.skipWaiting();
-    })()
-  );
+self.addEventListener("install", event => {
+  event.waitUntil(self.skipWaiting());
 });
 
-self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    (async () => {
-      const names = await caches.keys();
-      await Promise.all(names.filter((n) => n !== CACHE).map((n) => caches.delete(n)));
-      await self.clients.claim();
-    })()
-  );
-});
-
-self.addEventListener("fetch", (event) => {
-  const req = event.request;
-  if (req.method !== "GET") return;
-
-  const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return;
-
-  // The document: network first so a new build is never hidden behind a stale shell.
-  const isDocument =
-    req.mode === "navigate" ||
-    (req.headers.get("accept") || "").includes("text/html");
-  if (isDocument) {
-    event.respondWith(
-      (async () => {
-        try {
-          const fresh = await fetch(req);
-          const cache = await caches.open(CACHE);
-          cache.put("./index.html", fresh.clone()).catch(() => undefined);
-          return fresh;
-        } catch {
-          const cached = await caches.match("./index.html");
-          return cached || Response.error();
-        }
-      })()
-    );
-    return;
-  }
-
-  // Hashed assets and textures: cache first — a hit is always the right file.
-  event.respondWith(
-    (async () => {
-      const cached = await caches.match(req);
-      if (cached) return cached;
-      try {
-        const fresh = await fetch(req);
-        if (fresh.ok) {
-          const cache = await caches.open(CACHE);
-          cache.put(req, fresh.clone()).catch(() => undefined);
-        }
-        return fresh;
-      } catch {
-        return Response.error();
+self.addEventListener("activate", event => {
+  event.waitUntil((async () => {
+    for (const name of await caches.keys()) {
+      if ((name.startsWith(prefix) && name !== nameForBuild) || name === "west-lake-v1") {
+        await caches.delete(name);
       }
-    })()
-  );
+    }
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener("fetch", event => {
+  const request = event.request;
+  if (request.method !== "GET" || !request.url.startsWith(scope) || request.headers.has("range")) return;
+  const path = new URL(request.url).pathname.slice(new URL(scope).pathname.length);
+  const documentRequest = request.mode === "navigate" && (path === "" || path === "index.html");
+  if (!documentRequest && !/^(assets|models|textures)\//.test(path)) return;
+  if (!/^[a-f0-9]{40}$/.test(revision)) return; // Unversioned local development.
+  event.respondWith((async () => {
+    const cache = await caches.open(nameForBuild).catch(() => null);
+    const key = documentRequest ? index : request;
+    if (!documentRequest && cache) {
+      const hit = await cache.match(key);
+      if (hit) return hit;
+    }
+    let response;
+    try {
+      response = await fetch(request, { cache: "no-cache" });
+    } catch (error) {
+      const fallback = cache && await cache.match(key);
+      if (fallback) return fallback;
+      throw error;
+    }
+    const html = response.headers.get("content-type")?.includes("text/html");
+    if (cache && response.ok && !response.redirected && (documentRequest ? html : !html)) {
+      await cache.put(key, response.clone()).catch(() => {});
+    }
+    return response;
+  })());
 });

@@ -62,16 +62,5 @@
   --safe-r: env(safe-area-inset-right, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
 
-  /**
-   * Extra bottom clearance for the Netlify site badge.
-   *
-   * Netlify injects a "Powered by Netlify" badge pinned at bottom:9px on any site it hosts.
-   * On a phone that badge sat directly on top of the weather sheet and the view-mode bar,
-   * making both partly untappable. Rather than hiding somebody else's badge, the layout
-   * reserves room for it: every bottom-anchored element adds this on top of --safe-b.
-   *
-   * Zero by default so a self-hosted build is unaffected.
-   */
-  --netlify-badge: 0px;
   --safe-l: env(safe-area-inset-left, 0px);
 }

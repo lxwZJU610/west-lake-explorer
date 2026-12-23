@@ -8,7 +8,7 @@
 
 ![西湖漫游场景截图](docs/images/hero.jpg)
 
-### ▶ [在线体验（Netlify 主站）](https://west-lake-explorer.netlify.app) · [备用站（GitHub Pages）](https://lxwzju610.github.io/west-lake-explorer/)
+### ▶ [西湖漫游 · GitHub Pages](https://lxwzju610.github.io/west-lake-explorer/)
 
 无需安装，浏览器打开即可漫游。建议使用支持 WebGL 2 的现代浏览器；
 集成显卡或手机上可先在右下角切换到低画质。
@@ -145,7 +145,7 @@
 cd west-lake-explorer
 
 # 2. 安装依赖
-npm install
+npm ci
 
 # 3. 启动开发服务器（默认 http://127.0.0.1:5180）
 npm run dev
@@ -153,9 +153,9 @@ npm run dev
 
 浏览器打开终端提示的地址即可。
 
-> **若 `npm install` 报缓存权限错误**（某些受限环境），可把缓存指向项目内目录：
+> **若 `npm ci` 报缓存权限错误**（某些受限环境），可把缓存指向项目内目录：
 > ```bash
-> npm install --cache ./.npm-cache
+> npm ci --cache ./.npm-cache
 > ```
 
 ### 生产构建
@@ -165,7 +165,7 @@ npm run build          # 类型检查 + 构建到 dist/
 npm run preview        # 本地预览构建产物
 ```
 
-`dist/` 为纯静态文件，可直接部署到任意静态服务器。
+唯一正式站点为 [GitHub Pages](https://lxwzju610.github.io/west-lake-explorer/)。更新 `main` 后，GitHub Actions 依次执行 `npm ci`、`npm test`、`npm run build`，全部成功后发布 `dist/`。左上角短 SHA 可点击查看本次部署的完整提交。详见[部署与验证](docs/DEPLOY.md)。
 
 ### 其他命令
 

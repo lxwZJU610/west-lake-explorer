@@ -1788,7 +1788,7 @@ function registerServiceWorker(): void {
   const params = new URLSearchParams(window.location.search);
   if (params.get("sw") === "0") return;
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js").catch(() => {
+    navigator.serviceWorker.register("./sw.js", { scope: "./", updateViaCache: "none" }).catch(() => {
       // A failed registration must never disturb the scene.
     });
   });

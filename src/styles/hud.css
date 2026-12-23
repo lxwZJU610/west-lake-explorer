@@ -90,6 +90,16 @@
   margin-left: 0.3em;
 }
 
+.build-sha {
+  font: 11px/1.2 monospace;
+  letter-spacing: normal;
+  color: var(--accent-soft);
+  margin-left: 6px;
+  vertical-align: middle;
+  text-decoration: none;
+}
+.build-sha:hover { text-decoration: underline; }
+
 .title-en {
   margin-top: 5px;
   font-size: 9.5px;
@@ -215,7 +225,7 @@
 .panel-info {
   position: absolute;
   left: calc(var(--safe-l) + 14px);
-  bottom: calc(var(--safe-b) + var(--netlify-badge) + 64px);
+  bottom: calc(var(--safe-b) + 64px);
   width: min(380px, calc(100vw - 28px));
   max-height: min(40vh, 340px);
   padding: var(--pad);
@@ -297,7 +307,7 @@
 .panel-presets {
   position: absolute;
   left: 50%;
-  bottom: calc(var(--safe-b) + var(--netlify-badge) + 16px);
+  bottom: calc(var(--safe-b) + 16px);
   transform: translateX(-50%);
   display: flex;
   align-items: center;
@@ -441,7 +451,7 @@
 .stats {
   position: absolute;
   right: calc(var(--safe-r) + 14px);
-  bottom: calc(var(--safe-b) + var(--netlify-badge) + 48px);
+  bottom: calc(var(--safe-b) + 48px);
   font-family: var(--font-mono);
   font-size: 10px;
   letter-spacing: 0.04em;
@@ -455,7 +465,7 @@
 .attribution {
   position: absolute;
   right: calc(var(--safe-r) + 14px);
-  bottom: calc(var(--safe-b) + var(--netlify-badge) + 14px);
+  bottom: calc(var(--safe-b) + 14px);
   font-size: 9.5px;
   letter-spacing: 0.04em;
   color: var(--ink-300);
@@ -618,7 +628,7 @@
   }
 
   .panel-info {
-    bottom: calc(var(--safe-b) + var(--netlify-badge) + 60px);
+    bottom: calc(var(--safe-b) + 60px);
     width: min(340px, calc(100vw - 28px));
   }
 }
@@ -678,7 +688,7 @@
     right: auto;
     left: calc(var(--safe-l) + 10px);
     right: calc(var(--safe-r) + 10px);
-    bottom: calc(var(--safe-b) + var(--netlify-badge) + 10px);
+    bottom: calc(var(--safe-b) + 10px);
     left: calc(var(--safe-l) + 10px);
     width: auto;
     flex-wrap: wrap;
@@ -693,19 +703,19 @@
   .panel-info {
     left: calc(var(--safe-l) + 10px);
     right: calc(var(--safe-r) + 10px);
-    bottom: calc(var(--safe-b) + var(--netlify-badge) + 50px);
+    bottom: calc(var(--safe-b) + 50px);
     width: auto;
     max-height: 42vh;
   }
 
   .stats {
     right: calc(var(--safe-r) + 10px);
-    bottom: calc(var(--safe-b) + var(--netlify-badge) + 92px);
+    bottom: calc(var(--safe-b) + 92px);
   }
 
   .attribution {
     right: calc(var(--safe-r) + 10px);
-    bottom: calc(var(--safe-b) + var(--netlify-badge) + 52px);
+    bottom: calc(var(--safe-b) + 52px);
     font-size: 9px;
   }
 
