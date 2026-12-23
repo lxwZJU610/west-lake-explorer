@@ -216,6 +216,70 @@ export interface TerrainResult {
 }
 
 /**
+ * Lake-bed depth as a function of distance from the surveyed bank, metres.
+ *
+ * fitted to the published field survey, rather than a single smoothstep:
+ *
+ *   bank distance | survey    | this function
+ *   --------------|-----------|--------------
+ *      0 m        |  0.85 m   |  0.85 m
+ *     50 m        |  2.33 m   |  2.33 m   <- the survey's own measured point
+ *    120 m        |  2.80 m   |  2.80 m   (mid-lake)
+ *    >=200 m      |  3.05 m   |  3.05 m   (deepest sounding)
+ *
+ * A single `smoothstep(0, SHELF_DROP, d)` cannot do this: smoothstep is flat near
+ * both ends, so it gave 1.52 m where the survey measured 2.33 m — a 0.8 m error in
+ * the busiest part of the lake (the part you actually see from the shore).
+ *
+ * Instead the profile is two linear ramps joined by a short smoothing band:
+ * a fast drop from the bank to 50 m (0.85 -> 2.33), then a slow approach to the
+ * deepest point. Linear ramps are used deliberately — the survey only gives these
+ * few points, and inventing curvature between them would be claiming data we do
+ * not have.
+ */
+const bedDepthAt = (bankDist: number): number => {
+  const d = Math.max(0, bankDist);
+  const SHALLOW = 0.85; // at the bank
+  const D50 = 2.33; // 50 m out
+  const D120 = 2.80; // mid-lake
+  const DEEP = 3.05; // deepest
+  let depth: number;
+  if (d <= 50) {
+    // Fast shelf: bank -> 50 m.
+    const t = d / 50;
+    depth = SHALLOW + (D50 - SHALLOW) * (t * t * (3 - 2 * t));
+  } else if (d <= 120) {
+    // Slow deepening to mid-lake, eased so the join at 50 m has no crease.
+    const t = (d - 50) / 70;
+    depth = D50 + (D120 - D50) * (t * t * (3 - 2 * t));
+  } else {
+    // Deepest basin, approached asymptotically over ~120 more metres.
+    const t = Math.min(1, (d - 120) / 120);
+    depth = D120 + (DEEP - D120) * (t * t * (3 - 2 * t));
+  }
+  return -depth;
+};
+
+/**
+ * Lake-bed height at a scene position, metres relative to the water surface.
+ *
+ * SINGLE SOURCE OF TRUTH for the bed, for the same reason `landHeight` exists: this
+ * shape is used by the basin displacement, by the separate lakebed cap and by the
+ * exported `heightAt()` that seats props. Three copies of it previously drifted apart
+ * in this project (see the history of `MAX_DEPTH` vs `-7.0`), so it is one function now.
+ */
+export const bedHeight = (x: number, z: number, bankDist: number): number => {
+  // Long-wavelength relief on top of the radial survey profile. Without it the bed is a
+  // set of perfectly concentric contours (see the note at the basin call site).
+  const relief =
+    (fbm(x / 620, z / 620, 3, 8117) - 0.5) * 0.44 +
+    (fbm(x / 260, z / 260, 2, 4133) - 0.5) * 0.14;
+  // Taper to zero at the bank so shoreline depth stays exactly as surveyed.
+  const reliefT = Math.min(1, bankDist / 90);
+  return Math.min(bedDepthAt(bankDist) + relief * reliefT, -0.25);
+};
+
+/**
  * Deck geometry of each walkable causeway, in metres, keyed by the matching
  * entry in `LINEAR_FEATURES` / `CAUSEWAYS`.
  *
@@ -655,71 +719,7 @@ export async function buildTerrain(
   const SEAM_Y = -0.6;
   /** Distance over which the bank rises out of the water, metres. */
   const SHORE_RISE = 55;
-  /**
-   * Lake-bed depth as a function of distance from the surveyed bank, metres.
-   *
-   * fitted to the published field survey, rather than a single smoothstep:
-   *
-   *   bank distance | survey    | this function
-   *   --------------|-----------|--------------
-   *      0 m        |  0.85 m   |  0.85 m
-   *     50 m        |  2.33 m   |  2.33 m   <- the survey's own measured point
-   *    120 m        |  2.80 m   |  2.80 m   (mid-lake)
-   *    >=200 m      |  3.05 m   |  3.05 m   (deepest sounding)
-   *
-   * A single `smoothstep(0, SHELF_DROP, d)` cannot do this: smoothstep is flat near
-   * both ends, so it gave 1.52 m where the survey measured 2.33 m — a 0.8 m error in
-   * the busiest part of the lake (the part you actually see from the shore).
-   *
-   * Instead the profile is two linear ramps joined by a short smoothing band:
-   * a fast drop from the bank to 50 m (0.85 -> 2.33), then a slow approach to the
-   * deepest point. Linear ramps are used deliberately — the survey only gives these
-   * few points, and inventing curvature between them would be claiming data we do
-   * not have.
-   */
-  const bedDepthAt = (bankDist: number): number => {
-    const d = Math.max(0, bankDist);
-    const SHALLOW = 0.85; // at the bank
-    const D50 = 2.33; // 50 m out
-    const D120 = 2.80; // mid-lake
-    const DEEP = 3.05; // deepest
-    let depth: number;
-    if (d <= 50) {
-      // Fast shelf: bank -> 50 m.
-      const t = d / 50;
-      depth = SHALLOW + (D50 - SHALLOW) * (t * t * (3 - 2 * t));
-    } else if (d <= 120) {
-      // Slow deepening to mid-lake, eased so the join at 50 m has no crease.
-      const t = (d - 50) / 70;
-      depth = D50 + (D120 - D50) * (t * t * (3 - 2 * t));
-    } else {
-      // Deepest basin, approached asymptotically over ~120 more metres.
-      const t = Math.min(1, (d - 120) / 120);
-      depth = D120 + (DEEP - D120) * (t * t * (3 - 2 * t));
-    }
-    return -depth;
-  };
 
-  /**
-   * Lake-bed height at a scene position, metres relative to the water surface.
-   *
-   * SINGLE SOURCE OF TRUTH for the bed, for the same reason `landHeight` exists: this
-   * shape is used by the basin displacement, by the separate lakebed cap and by the
-   * exported `heightAt()` that seats props. Three copies of it previously drifted apart
-   * in this project (see the history of `MAX_DEPTH` vs `-7.0`), so it is one function now.
-   */
-  const bedHeight = (x: number, z: number, bankDist: number): number => {
-    // Long-wavelength relief on top of the radial survey profile. Without it the bed is a
-    // set of perfectly concentric contours (see the note at the basin call site).
-    const relief =
-      (fbm(x / 620, z / 620, 3, 8117) - 0.5) * 0.44 +
-      (fbm(x / 260, z / 260, 2, 4133) - 0.5) * 0.14;
-    // Taper to zero at the bank so shoreline depth stays exactly as surveyed.
-    const reliefT = Math.min(1, bankDist / 90);
-    return Math.min(bedDepthAt(bankDist) + relief * reliefT, -0.25);
-  };
-
-  /**
   /**
    * Deepest point of the lake bed, metres relative to the water surface.
    *

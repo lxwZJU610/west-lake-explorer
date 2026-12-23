@@ -51,6 +51,7 @@
     "verify:cull-continuity": "node tools/cdp-verify-cull-continuity.mjs"
   },
   "dependencies": {
+    "cozywater": "file:vendor/cozywater-0.3.4.tgz",
     "three": "0.187.0"
   },
   "devDependencies": {

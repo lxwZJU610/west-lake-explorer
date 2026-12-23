@@ -31,6 +31,7 @@ import { buildEnvironmentPanel } from "./ui/EnvironmentPanel";
 import { createSnowCover } from "./environment/SnowCover";
 import { buildTerrain, CAUSEWAY_DECKS, __terrainTimings, type TerrainResult } from "./terrain/Terrain";
 import { distToPolyline } from "./core/geo";
+import type { buildCozyLake } from "./water/CozyLake";
 import { buildWater, type WaterResult } from "./water/Water";
 import { createPlanarReflection, REFLECTION_EXCLUDE_LAYER } from "./water/PlanarReflection";
 import { ATMOSPHERE, buildLighting, type LightingResult, type DaylightMode } from "./lighting/Lighting";
@@ -445,7 +446,7 @@ function installGpuFailureGuard(canvasEl: HTMLCanvasElement): void {
 
 interface World {
   terrain: TerrainResult;
-  water: WaterResult;
+  water: WaterResult | Awaited<ReturnType<typeof buildCozyLake>>;
   lighting: LightingResult;
   buildings: BuildingsResult;
   vegetation: VegetationResult;
@@ -640,7 +641,12 @@ async function buildWorld(manager: SceneManager, mats: MaterialLibrary): Promise
   steps.push({
     label: "生成湖面",
     detail: "波纹与倒影着色器",
-    run: () => {
+    run: async () => {
+      if (new URLSearchParams(location.search).get("water") === "cozy") {
+        const {buildCozyLake} = await import("./water/CozyLake");
+        state.water = await buildCozyLake(manager, rig.camera, tierName);
+        return;
+      }
       state.water = buildWater(mats, manager.renderer);
       manager.scene.add(state.water.mesh);
     },
@@ -1285,7 +1291,7 @@ async function boot(): Promise<void> {
   // golden hour that sky is so bright that the lake turns into a flat pink
   // sheet. With an explicit envMap the material's own intensity applies, so the
   // day and evening presets can differ (see Water.ts `setEnvironmentMap`).
-  if (world && scene.scene.environment) {
+  if (world && "setEnvironmentMap" in world.water && scene.scene.environment) {
     world.water.setEnvironmentMap(
       scene.scene.environment,
       // 0.28/0.34 -> 0.14/0.18.
@@ -1363,7 +1369,7 @@ async function boot(): Promise<void> {
     // The water surface must not appear in its own reflection. Moving it to the
     // exclude layer hides it from the reflection camera only — the MAIN camera
     // still renders it because it also enables this layer.
-    world.water.mesh.layers.set(REFLECTION_EXCLUDE_LAYER);
+    world.water.mesh.traverse((part) => part.layers.set(REFLECTION_EXCLUDE_LAYER));
     rig.camera.layers.enable(REFLECTION_EXCLUDE_LAYER);
     world.water.setReflection(
       reflection.texture,
@@ -1394,7 +1400,7 @@ async function boot(): Promise<void> {
     }
 
     rig.update(deltaMs);
-    world?.water.update(t);
+    if (world && "uniforms" in world.water) world.water.update(t);
     // The camera must reach the vegetation layer BEFORE update() runs, because
     // wind and detail levels depend on the current camera position.
     if (world) world.vegetation.setCamera(rig.camera, rig.controls.target);
@@ -1412,6 +1418,7 @@ async function boot(): Promise<void> {
         camera.z + (target.z - camera.z) * weight
       );
       world.water.setSunDirection(world.lighting.sunDirection);
+      if ("diagnostics" in world.water) world.water.update(t);
     }
 
 
@@ -2147,6 +2154,7 @@ window.__WEST_LAKE__ = {
   /** Water uniform snapshot, for verification of weather-driven wave parameters. */
   waterUniforms: () => {
     if (!world) return null;
+    if ("diagnostics" in world.water) return world.water.diagnostics();
     const u = world.water.uniforms;
     return {
       chop: u.uChop.value,
