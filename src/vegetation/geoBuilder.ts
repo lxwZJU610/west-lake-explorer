@@ -604,20 +604,38 @@ export function addBlade(
   const dz = Math.sin(opts.lean);
   const px = -dz * opts.width * 0.5;
   const pz = dx * opts.width * 0.5;
-  const tipX = opts.x + dx * opts.bend;
-  const tipZ = opts.z + dz * opts.bend;
   const a = V(opts.x - px, 0, opts.z - pz);
   const b = V(opts.x + px, 0, opts.z + pz);
-  const c = V(tipX, opts.height, tipZ);
-  tri(m, a, b, c, s);
-  tri(m, a, c, b, s * 0.88);
+  const mid = V(opts.x + dx * opts.bend * 0.24, opts.height * 0.69, opts.z + dz * opts.bend * 0.24);
+  const c = mid.clone().add(V(px * 0.63, 0, pz * 0.63));
+  const d = mid.clone().sub(V(px * 0.63, 0, pz * 0.63));
+  const tip = V(opts.x + dx * opts.bend, opts.height, opts.z + dz * opts.bend);
+  // The grass material already renders both faces.
+  quad(m, a, b, c, d, s * 0.65);
+  tri(m, d, c, tip, s);
 }
 
-/**
- * A short, thin vertical lash standing on the ground.
- * Three tapered faces around a thin core so it has a solid silhouette from any
- * bearing, for ~18 vertices — the cheapest thing that still reads as a reed.
- */
+/** Alternating pairs of pointed leaves along a woody stem. */
+export function addSprig(m: MeshData, end: THREE.Vector3, seed: number): void {
+  const rand = makeLocal(seed);
+  const angle = Math.atan2(end.z, end.x);
+  for (let i = 0; i < 10; i++) {
+    const t = 0.23 + 0.085 * i;
+    const a = angle + i * 2.4;
+    const length = 0.12 + rand() * 0.19;
+    const base = end.clone().multiplyScalar(t);
+    const reach = V(Math.cos(a) * length, length * (rand() - 0.24), Math.sin(a) * length);
+    const side = V(-Math.sin(a), rand() - 0.5, Math.cos(a)).multiplyScalar(length * 0.29);
+    const middle = base.clone().addScaledVector(reach, 0.44);
+    middle.y += 0.032;
+    const tip = base.clone().add(reach);
+    const shade = (0.45 + t * 0.66) * (0.8 + rand() * 0.38);
+    tri(m, base, middle.clone().sub(side), tip, shade);
+    tri(m, base, tip, middle.clone().add(side), shade * 0.92);
+  }
+}
+
+/** A triangular stalk for the near-shore reed beds. */
 export function addReed(
   m: MeshData,
   opts: { x: number; z: number; height: number; radius: number; bendX: number; bendZ: number; shade?: number }
@@ -658,7 +676,7 @@ export function addGrassTuft(
       x: Math.cos(a) * r,
       z: Math.sin(a) * r,
       height: opts.height * (0.6 + rng() * 0.7),
-      width: opts.height * 0.16,
+      width: opts.height * (0.023 + rng() * 0.049),
       lean: rng() * Math.PI * 2,
       bend: opts.height * (0.12 + rng() * 0.3),
       shade: (opts.shade ?? 1) * (0.85 + rng() * 0.3),

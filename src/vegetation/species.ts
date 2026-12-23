@@ -51,6 +51,7 @@ import {
   addReed,
   addStrand,
   addGrassTuft,
+  addSprig,
   toGeometry,
   setTintHex,
   type MeshData,
@@ -1113,38 +1114,19 @@ export function buildShrub(seed = 523): SpeciesGeometry {
   const r = 1.0 + rng() * 0.55;
 
   const detailed = createMeshData();
-  leafOn(LEAF_COLOUR.shrub, 0.82);
-  addBlob(detailed, {
-    radius: r * 0.45,
-    height: h * 0.4,
-    segments: 6,
-    rings: 3,
-    lumpiness: 0.14,
-    seed: seed + 13,
-    shade: 0.92,
-    y: h * 0.5,
-  });
-  leafOn(LEAF_COLOUR.shrub, 1.16);
-  addLeafCards(detailed, {
-    count: 26,
-    radius: r,
-    height: h * 0.5,
-    cardSize: 0.95,
-    centre: [0, h * 0.62, 0],
-    seed: seed + 21,
-    depth: 0.5,
-  });
-  barkOn("twig", 0.9);
-  for (let i = 0; i < 2; i++) {
-    const a = rng() * Math.PI * 2;
-    addBranch(detailed, {
-      from: [Math.cos(a) * r * 0.3, 0, Math.sin(a) * r * 0.3],
-      to: [Math.cos(a) * r * 0.5, h * (1.2 + rng() * 0.3), Math.sin(a) * r * 0.5],
-      r0: 0.05,
-      r1: 0.02,
-      sides: 3,
-      shade: 0.9,
-    });
+  for (let i = 0; i < 36; i++) {
+    const angle = i * 2.4 + rng() * 0.52;
+    const reach = Math.sqrt(rng()) * 0.77;
+    const end = new THREE.Vector3(
+      Math.cos(angle) * r * reach,
+      h * (1.03 - reach * 0.7) * (0.67 + rng() * 0.48),
+      Math.sin(angle) * r * reach
+    );
+    barkOn("twig", 0.8);
+    addBranch(detailed, { from: [0, 0, 0], to: [end.x, end.y, end.z],
+      r0: 0.014, r1: 0.003, sides: 3, shade: 0.8 });
+    leafOn(i % 4 === 0 ? 0x829446 : 0x4c7336, 0.85 + rng() * 0.3);
+    addSprig(detailed, end, seed + 31 * i);
   }
 
   const simple = createMeshData();
@@ -1230,11 +1212,10 @@ export function buildReed(seed = 557): SpeciesGeometry {
 export function buildGrassTuft(seed = 601): SpeciesGeometry {
   const m = createMeshData();
   leafOn(LEAF_COLOUR.grass, 1.0);
-  // A turf tuft needs to be BIG ENOUGH to register: at 0.5 m with only 5 blades a clump
-  // vanished at any distance beyond a couple of metres. Real ornamental grass in a West Lake
-  // park stands 35-60 cm and spreads ~50 cm, so the size is right, but it needs many more
-  // blades to read as a tuft rather than as a few floating slivers.
-  addGrassTuft(m, { blades: 14, height: 0.62, radius: 0.5, seed });
+  // A broad patch of fine blades with a shorter, darker basal layer.
+  addGrassTuft(m, { blades: 52, height: 0.38, radius: 0.72, seed });
+  leafOn(0x617536, 0.85);
+  addGrassTuft(m, { blades: 35, height: 0.21, radius: 0.78, seed: seed + 17 });
   const simple = createMeshData();
   leafOn(LEAF_COLOUR.grass, 1.02);
   addGrassTuft(simple, { blades: 7, height: 0.5, radius: 0.42, seed: seed + 3 });

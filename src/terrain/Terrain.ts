@@ -18,6 +18,7 @@
  * All heights are metres above lake level (0).
  */
 import * as THREE from "three";
+import { InstanceTiles } from "../scene/InstanceTiles";
 import { bounds, distToPolyline, isWater, toLocal } from "../core/geo";
 import { buildLakeMask } from "../core/lakeMask";
 import { elevationAboveLakeAtScene } from "../core/dem";
@@ -2237,100 +2238,61 @@ export async function buildTerrain(
       const n = 0.72 + 0.5 * hash2(Math.round(pos.getX(i) * 97), Math.round(pos.getZ(i) * 89), 3);
       pos.setXYZ(i, pos.getX(i) * n, pos.getY(i) * n * 0.72, pos.getZ(i) * n);
     }
-    rockGeo.computeVertexNormals();
+    // Retain the smooth radial normals on the weathered faces.
+    const normals = rockGeo.attributes.normal;
+    for (let i = 0; i < normals.count; i++) {
+      normals.setY(i, normals.getY(i) / 0.72);
+    }
+    rockGeo.normalizeNormals();
   }
   const rockMat = mats.rock();
 
-  const rockPositions: THREE.Matrix4[] = [];
-  const mainRing = outer[0];
-  {
+  // Each section of the rendered bank stores two land triangles then two
+  // submerged triangles. Interpolate the land faces so stones sit on the slope.
+  const bank = group.getObjectByName("shore-bank");
+  if (bank instanceof THREE.Mesh && bank.geometry.index) {
+    const { index, attributes } = bank.geometry;
+    const p = attributes.position;
     const rnd = mulberry32Local(2024);
-    // Walk the shoreline and drop rocks exactly ON the waterline.
-    //
-    // Why this is fussy: the previous version offset each rock by a random
-    // ±6 m along the bank normal with no water test at all, so roughly half of
-    // them ended up standing in open water. At a low camera angle those read as
-    // huge green slabs lying on the lake surface.
-    //
-    // Correct approach: march along the ring, and for each candidate point find
-    // the exact offset that puts it on the bank by testing the real polygon.
-    // A rock sits just OUTSIDE the water (on land) with its base at the bank
-    // height, so it looks like a boulder edging the shore.
-    let acc = 0;
-    for (let i = 1; i < mainRing.length; i++) {
-      const [x1, z1] = mainRing[i - 1];
-      const [x2, z2] = mainRing[i];
-      const segLen = Math.hypot(x2 - x1, z2 - z1);
-      acc += segLen;
-      if (acc < 22) continue;
-      acc = 0;
-
-      // Outward normal of this segment (pointing away from the lake).
-      const nx = -(z2 - z1) / (segLen || 1);
-      const nz = (x2 - x1) / (segLen || 1);
-
-      for (let k = 0; k < 2; k++) {
-        const t = rnd();
-        const px = x1 + (x2 - x1) * t;
-        const pz = z1 + (z2 - z1) * t;
-
-        // Push outward until the point is provably on land. A shoreline vertex
-        // is a boundary case, so start a little outside and step out further.
-        let outX = px;
-        let outZ = pz;
-        let found = false;
-        for (let off = 1.5; off <= 14; off += 1.5) {
-          outX = px - nx * off;
-          outZ = pz - nz * off;
-          if (!isWaterAt(outX, outZ)) {
-            // Confirm the ground is actually above the waterline there.
-            found = true;
-            break;
+    const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
+    const tiles = new InstanceTiles(180);
+    const tint = new THREE.Color();
+    const stone = new THREE.Object3D();
+    const lip = new THREE.Vector3(), next = lip.clone(), edge = lip.clone(), end = lip.clone();
+    for (let i = 0; i < index.count; i += 12) {
+      edge.fromBufferAttribute(p, index.getX(i));
+      end.fromBufferAttribute(p, index.getX(i + 1));
+      lip.fromBufferAttribute(p, index.getX(i + 2));
+      next.fromBufferAttribute(p, index.getX(i + 4));
+      if (lip.y < 0.1 || next.y < 0.1 || lip.distanceTo(edge) < 0.2) continue;
+      const length = lip.distanceTo(next);
+      const cover = fbm(lip.x / 36, lip.z / 36, 3, 801);
+      const clusters = Math.floor(length * clamp01((cover - 0.29) * 1.7) * 0.58 + rnd());
+      for (let j = 0; j < clusters; j++) {
+        const center = rnd();
+        const size = 0.19 + rnd() ** 2 * 0.58;
+        const count = 5 + Math.floor(rnd() * 11);
+        for (let k = 0; k < count; k++) {
+          const t = clamp01(center + (rnd() - 0.5) * 2.6 / Math.max(length, 0.1));
+          const depth = 0.04 + rnd() ** 2 * 0.63;
+          const s = k === 0 ? size : 0.036 + size * rnd() ** 3 * 0.56;
+          if (t < depth) {
+            stone.position.copy(edge).multiplyScalar(depth - t)
+              .addScaledVector(end, t).addScaledVector(lip, 1 - depth);
+          } else {
+            stone.position.copy(lip).multiplyScalar(1 - t)
+              .addScaledVector(end, depth).addScaledVector(next, t - depth);
           }
+          stone.position.y -= s * 0.08;
+          stone.rotation.set(rnd() * 0.42, rnd() * Math.PI * 2, rnd() * 0.35);
+          stone.scale.set(s * (0.8 + rnd() * 0.77), s * (0.45 + rnd() * 0.51), s);
+          const tone = (0.59 + 0.78 * rnd()) * (0.81 + depth * 0.49);
+          tiles.add(stone, tint.setRGB(tone, tone * (0.91 + rnd() * 0.15), tone * (0.83 + rnd() * 0.29)));
         }
-        if (!found) continue;
-
-        // Rock size: 0.7-2.6 m. Base sits at the local ground height so the
-        // rock is bedded into the bank rather than floating.
-        const s = 0.7 + rnd() * 1.9;
-        const groundY = lakeMask.distanceAt(outX, outZ) < 12 ? 0.05 : 0.3;
-        const m = new THREE.Matrix4();
-        m.compose(
-          new THREE.Vector3(outX, groundY - s * 0.22 + rnd() * 0.1, outZ),
-          new THREE.Quaternion().setFromEuler(
-            new THREE.Euler(rnd() * 0.25, rnd() * Math.PI * 2, rnd() * 0.25)
-          ),
-          new THREE.Vector3(
-            s * (0.85 + rnd() * 0.5),
-            s * (0.55 + rnd() * 0.4),
-            s * (0.85 + rnd() * 0.5)
-          )
-        );
-        rockPositions.push(m);
       }
     }
+    tiles.build(group, "shoreline-rocks", rockGeo, rockMat, 230);
   }
-  const rocks = new THREE.InstancedMesh(rockGeo, rockMat, rockPositions.length);
-  rocks.name = "shoreline-rocks";
-  // NO SHADOWS on the shore rocks.
-  //
-  // Isolation testing (tools/cdp-island-isolate.mjs) showed this mesh was drawing a
-  // continuous dark band along every shore. The cause is not its colour: it is that
-  // 1,200 boulders with `castShadow` and `receiveShadow` both on, sitting in a line
-  // along the waterline, put their own shadows onto each other and onto the bank.
-  // At a distance the individual rocks merge into one dark stripe that reads as a
-  // drawn outline — most obvious at the 三潭印月 view.
-  //
-  // Rocks edging a lake are small and lit from a high sun; they do not cast visible
-  // shadow at viewing distance, and they certainly do not need to. Turning both off
-  // removes the stripe while keeping the boulders.
-  rocks.castShadow = false;
-  rocks.receiveShadow = false;
-  rocks.instanceMatrix.setUsage(THREE.StaticDrawUsage);
-  rockPositions.forEach((m, i) => rocks.setMatrixAt(i, m));
-  rocks.instanceMatrix.needsUpdate = true;
-  rocks.frustumCulled = false;
-  group.add(rocks);
   disposables.push(rockGeo);
 
   // -------------------------------------------------------------------------

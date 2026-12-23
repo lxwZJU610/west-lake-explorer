@@ -873,7 +873,8 @@ export async function buildVegetation(
       // Grove trees stay near-tier regardless of how far they are from the lake
       // centre — see the note on LANDMARK_GROVES above.
       const target =
-        dLake <= HILL_RADIUS || inLandmarkGrove(pos.x, pos.z) ? near : distant;
+        dLake <= HILL_RADIUS || inLandmarkGrove(pos.x, pos.z) ||
+        terrain.shoreDistanceAt(pos.x, pos.z) < 90 ? near : distant;
       target.matrices.push(slot.matrices[i]);
       target.tints.push(slot.tints[i]);
       target.phases.push(slot.phases[i]);
@@ -989,7 +990,10 @@ export async function buildVegetation(
           castsShadow: false,
         });
       } else {
-        addMesh(`${spec.label}${variantTag}-near`, geometry.canopy, canopyMat, near, DETAILED_TIER, {
+        const sprigs = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+        sprigs.name = "shrub-sprigs";
+        inst.ownMaterial(sprigs);
+        addMesh(`${spec.label}${variantTag}-near`, geometry.canopy, sprigs, near, DETAILED_TIER, {
           sway,
           height: geometry.height,
           castsShadow: spec.castsShadow,
@@ -1039,6 +1043,7 @@ export async function buildVegetation(
     const grassGeo = buildGrassTuft(seedBase + 31);
     ownGeometry(grassGeo.canopy);
     ownGeometry(grassGeo.far);
+    ownGeometry(grassGeo.canopySimple);
     // Blades already have a tapered silhouette. A leaf opacity mask would
     // cut holes through them and make the verge flicker when walking.
     const grassMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
@@ -2027,8 +2032,73 @@ export async function buildVegetation(
       );
     }
 
-    // Sample the rendered strips, including their variable widths and bridge gaps.
+    // Grow small groups around existing trees on land. Leave open patches
+    // between groups, and keep planted causeway strips on their own surface.
+    if (options.grove) {
+      const rng = makeRng(seedBase + 837);
+      const origin = new THREE.Vector3();
+      const shrubs = slotFor("shrub", 0);
+      for (const species of ["willow", "broadleaf", "pine"]) {
+        for (let v = 0; v < 2; v++) {
+          const limit = shrubs.matrices.length + (species === "willow" ? 510 : 850);
+          for (const m of slotFor(species, v).matrices) {
+            if (shrubs.matrices.length >= limit) break;
+            origin.setFromMatrixPosition(m);
+            if (origin.y > 75 || rng() > 0.23 || nearCauseway(origin.x, origin.z)) continue;
+            const angle = rng() * Math.PI * 2;
+            for (let i = 0; i < 4; i++) {
+              const a = angle + i * 0.54;
+              const radius = 1.1 + rng() * 1.85;
+              const x = origin.x + Math.cos(a) * radius;
+              const z = origin.z + Math.sin(a) * radius;
+              if (nearCauseway(x, z) || !outsideBuildings(x, z)) continue;
+              const y = ground.heightAt(x, z);
+              if (y < 0.4 || Math.abs(y - origin.y) > 1.2) continue;
+              addInstance(shrubs, limit, x, z, {
+                baseHeight: y, scale: 0.45 + rng() * 0.72, scaleY: 0.37 + rng() * 0.67,
+                tint: tintFor(rng, 0.7, 1.12), yaw: rng() * Math.PI * 2,
+              }, -0.055, 0, true);
+            }
+          }
+          await shouldYield();
+        }
+      }
+    }
+
     const grass = slotFor("groundCover", 0);
+    const bank = terrain.group.getObjectByName("shore-bank");
+    if (options.grove && bank instanceof THREE.Mesh && bank.geometry.index) {
+      const { index, attributes } = bank.geometry;
+      const root = new THREE.Vector3();
+      const patch = new THREE.Triangle();
+      const rng = makeRng(seedBase + 436);
+      // The two upper triangles of each bank section are dry land.
+      for (let i = 0; i < index.count; i += 3) {
+        if (i % 12 >= 6) continue;
+        patch.a.fromBufferAttribute(attributes.position, index.getX(i));
+        patch.b.fromBufferAttribute(attributes.position, index.getX(i + 1));
+        patch.c.fromBufferAttribute(attributes.position, index.getX(i + 2));
+        if (Math.min(patch.a.y, patch.b.y, patch.c.y) < 0.15) continue;
+        const density = fbm2(patch.a.x / 7, patch.a.z / 7, 2, 252);
+        const count = Math.floor(patch.getArea() * density ** 2 * 0.8 + rng());
+        for (let j = 0; j < count; j++) {
+          const u = Math.sqrt(rng()), v = rng();
+          root.copy(patch.a).multiplyScalar(1 - u).addScaledVector(patch.b, u * v)
+            .addScaledVector(patch.c, u * (1 - v));
+          if (nearCauseway(root.x, root.z)) continue;
+          addInstance(grass, Infinity, root.x, root.z, {
+            // The coarse DEM can protrude through the narrow bank strip.
+            baseHeight: Math.max(root.y, ground.heightAt(root.x, root.z)),
+            yaw: rng() * Math.PI * 2,
+            scale: 0.37 + rng() * 0.52, scaleY: 0.28 + rng() * 0.56,
+            tint: tintFor(rng, 0.61, 0.96),
+          }, -0.02, 0, true);
+        }
+        if (i % 3072 === 0) await shouldYield();
+      }
+    }
+
+    // Sample the rendered strips, including their variable widths and bridge gaps.
     const triangle = new THREE.Triangle();
     const point = new THREE.Vector3();
     const normal = new THREE.Vector3();
@@ -2040,7 +2110,7 @@ export async function buildVegetation(
         triangle.b.fromBufferAttribute(attributes.position, index.getX(i + 1));
         triangle.c.fromBufferAttribute(attributes.position, index.getX(i + 2));
         if (triangle.getNormal(normal).y <= 0) continue;
-        const count = Math.floor(triangle.getArea() * 0.24 + rngGround());
+        const count = Math.floor(triangle.getArea() * (options.grove ? 0.68 : 0.24) + rngGround());
         for (let j = 0; j < count; j++) {
           const u = Math.sqrt(rngGround());
           const v = rngGround();
@@ -2048,11 +2118,21 @@ export async function buildVegetation(
             .addScaledVector(triangle.b, u * (1 - v))
             .addScaledVector(triangle.c, u * v);
           const patch = fbm2(point.x / 6, point.z / 6, 2, seedBase + 89);
-          const height = 0.16 + 0.42 * patch;
+          const height = 0.13 + 0.62 * patch * patch;
+          // Irregular banks of low shrubs follow the planted strip. Keep a buffer
+          // on both sides of the paving and skip the gaps at bridges.
+          if (options.grove && patch > 0.49 && rngGround() < 0.16 &&
+              Math.min(u * v, u * (1 - v), 1 - u) > 0.075) {
+            addInstance(slotFor("shrub", 0), Infinity, point.x, point.z, {
+              surface: "sampledVerge", baseHeight: point.y,
+              scale: 0.39 + rngGround() * 0.39, scaleY: 0.33 + patch * 0.68,
+              yaw: rngGround() * Math.PI * 2, tint: tintFor(rngGround, 0.78, 1.17),
+            }, -0.04, 0, true);
+          }
           addInstance(grass, Infinity, point.x, point.z, {
             surface: "sampledVerge",
             baseHeight: point.y,
-            scale: 0.45 + rngGround() * 0.48,
+            scale: 0.78 + rngGround() * 0.7,
             scaleY: height * (0.7 + 0.6 * rngGround()),
             yaw: rngGround() * Math.PI * 2,
             tint: tintFor(rngGround, 0.62, 1.03),

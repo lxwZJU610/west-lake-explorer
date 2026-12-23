@@ -260,7 +260,7 @@ function buildSkyDome(): {
         float amp = 0.5;
         for (int i = 0; i < 4; i++) {
           v += amp * vnoise(p);
-          p *= 2.02;
+          p = mat2(0.8, -0.6, 0.6, 0.8) * p * 2.04 + vec2(7.9, 2.3);
           amp *= 0.5;
         }
         return v;
@@ -295,10 +295,10 @@ function buildSkyDome(): {
         // direction, so the lake's specular streak points at a bright sky region.
         float halo = pow(cosA, 3.5) * 0.34 + pow(cosA, 22.0) * 0.40 + pow(cosA, 90.0) * 0.45;
         // Raise the horizon glow when the sun is low, as real skies do.
-        float lowSun = smoothstep(0.35, 0.0, uSunDir.y);
+        float lowSun = 1.0 - smoothstep(0.0, 0.35, uSunDir.y);
         col += uSunColour * halo * uSunGlow * (0.6 + 0.9 * lowSun);
         // Disc: 0.9995 corresponds to roughly the sun's angular diameter.
-        float disc = smoothstep(0.99935, 0.99975, cosA);
+        float disc = smoothstep(0.99993, 0.999987, cosA);
         col += uSunColour * disc * 12.0 * uSunGlow;
 
         // ------------------------------------------------------------------
@@ -352,37 +352,35 @@ function buildSkyDome(): {
         // is what makes an overcast sky read as overcast rather than as "blue sky with a
         // slightly dimmer sun".
         if (uCloud > 0.02) {
-          // Project onto a plane some height up: dividing by the vertical component makes
-          // clouds converge toward the horizon, which is how a real cloud deck behaves.
-          float hh = max(h, 0.035);
-          vec2 sky = dir.xz / hh;
-          // Two octaves at incommensurate scales for a natural, non-repeating break-up.
-          float n1 = fbmSky(sky * 1.1 + vec2(uCloudTime * 0.006, 0.0));
-          float n2 = fbmSky(sky * 2.7 - vec2(uCloudTime * 0.011, uCloudTime * 0.004));
-          float n = n1 * 0.66 + n2 * 0.34;
-
-          // Threshold by coverage: higher coverage lowers the cut so more of the sky fills.
-          float cut = mix(0.62, 0.10, uCloud);
-          float cover = smoothstep(cut, cut + 0.24, n);
-
-          // Fade clouds out right at the horizon so they never form a hard band, and fade
-          // in above it.
-          float horizonFade = smoothstep(-0.02, 0.14, h);
-          cover *= horizonFade;
-
-          // Thicker clouds are darker underneath: shade by the same noise so the deck has
-          // internal structure instead of being a flat colour.
-          float density = smoothstep(cut, 0.95, n);
-          vec3 cloudCol = mix(uCloudTint * 1.14, uCloudTint * 0.74, density);
-          // Sun-side brightening: the cloud edges facing the sun pick up light.
-          float sunSide = pow(max(dot(dir, normalize(uSunDir)), 0.0), 4.0);
-          cloudCol += uSunColour * sunSide * 0.35 * (1.0 - density) * (1.0 - uNight);
-
-          col = mix(col, cloudCol, cover * 0.94);
-
-          // Clouds hide the sun disc and its halo (they keep a diffuse glow, which the
-          // cloudCol sun-side term above already provides).
-          col -= uSunColour * (pow(cosA, 90.0) * 0.45 + pow(cosA, 22.0) * 0.18) * cover;
+          // Two wind layers at different altitudes. Foreshortening flattens
+          // the lower cloud bases into streaks approaching the horizon.
+          vec2 sky = dir.xz / max(h + 0.038, 0.055);
+          vec2 drift = vec2(0.004, -0.0015) * uCloudTime;
+          vec2 p = sky * vec2(0.75, 0.57) + drift;
+          float warp = fbmSky(p * 0.6 + 18.0);
+          p += vec2(warp * 0.58, warp * 0.23);
+          float broad = fbmSky(p);
+          float fine = fbmSky(p * 5.9 - drift * 0.23);
+          float billow = broad * 0.69 + fine * 0.31;
+          float threshold = mix(0.585, 0.085, uCloud);
+          float visibility = smoothstep(0.008, 0.105, h);
+          float cover = smoothstep(threshold - 0.03, threshold + 0.135, billow) * visibility;
+          float density = smoothstep(threshold, threshold + 0.25, billow);
+          float rim = max(0.0, broad - fbmSky(p + uSunDir.xz * 0.12));
+          float sunSide = pow(cosA, 5.0);
+          vec3 lit = mix(vec3(1.0, 0.98, 0.93), uSunColour, 0.24 + 0.65 * lowSun);
+          vec3 base = mix(uCloudTint * 0.65, uZenith * 0.48, 0.28);
+          vec3 light = mix(lit * (1.1 + 0.5 * sunSide), uCloudTint * 0.75, uCloud);
+          vec3 cloudCol = mix(light, base, density * (0.87 - fine * 0.39));
+          cloudCol += lit * rim * (1.05 + 1.4 * sunSide);
+          cloudCol = mix(cloudCol, uCloudTint * 0.095, uNight);
+          // Thin high cloud and a veil of haze below the main cloud deck.
+          vec2 highSky = dir.xz / (0.39 + max(h, 0.0));
+          float wisps = fbmSky(highSky * vec2(1.2, 3.8) + vec2(warp * 0.32, 0.0) + drift * 1.65);
+          float veil = smoothstep(0.49, 0.82, wisps) * visibility * (1.0 - uNight);
+          col = mix(col, light, veil * 0.2 * (1.0 - disc));
+          cloudCol = mix(uHorizon, cloudCol, smoothstep(0.0, 0.2, h));
+          col = mix(col, cloudCol, cover * (0.86 + 0.14 * uCloud));
         }
 
         //

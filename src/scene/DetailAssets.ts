@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { InstanceTiles } from "./InstanceTiles";
 import { ANCHORS } from "../config/pois";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
@@ -62,6 +63,31 @@ export function detailTerrain(terrain: THREE.Group, assets: Awaited<ReturnType<t
   const basin = terrain.getObjectByName("basin");
   const rock = assets.grove.getObjectByName("Outcrop");
   if (!(basin instanceof THREE.Mesh) || !(rock instanceof THREE.Mesh)) return;
+  // Share the existing scanned rock maps instead of loading a second copy.
+  const stones = terrain.getObjectByName("shoreline-rocks");
+  if (stones instanceof THREE.InstancedMesh) {
+    const surface = stones.material as THREE.MeshStandardMaterial;
+    surface.map = rock.material.map;
+    surface.normalMap = rock.material.normalMap;
+    surface.roughnessMap = rock.material.roughnessMap;
+    surface.bumpMap = null;
+    surface.normalScale.setScalar(0.74);
+    surface.color.setRGB(1.46, 1.38, 1.55);
+  }
+  const bank = terrain.getObjectByName("shore-bank");
+  if (bank instanceof THREE.Mesh) {
+    const p = bank.geometry.attributes.position;
+    const uv = new THREE.BufferAttribute(new Float32Array(p.count * 2), 2);
+    for (let i = 0; i < p.count; i++) {
+      uv.setXY(i, p.getX(i) * 7, -p.getZ(i) * 7);
+    }
+    bank.geometry.setAttribute("uv", uv);
+    const surface = bank.material as THREE.MeshStandardMaterial;
+    Object.assign(surface, assets.ground);
+    surface.color.setRGB(5.7, 6.3, 8.2);
+    surface.normalScale.setScalar(0.55);
+    surface.bumpMap = null;
+  }
   const ground = basin.material as THREE.MeshStandardMaterial;
   Object.assign(ground, assets.ground);
   ground.bumpMap = null;
@@ -104,24 +130,41 @@ function fillHills(terrain: THREE.Group, basin: THREE.BufferGeometry, map: THREE
   const a = new THREE.Vector3(), b = a.clone(), c = a.clone();
   const tree = new THREE.Object3D();
   const tint = new THREE.Color();
-  const crown = new THREE.IcosahedronGeometry(1, 0);
+  // A low, irregular canopy with a dark skirt and overlapping, sunlit tips.
+  // Distort the shared shape per instance so neighbouring crowns never line up.
+  const crown = new THREE.SphereGeometry(1, 8, 4);
   const { position, normal, uv } = crown.attributes;
+  const colors = new THREE.BufferAttribute(new Float32Array(position.count * 3), 3);
   for (let i = 0; i < position.count; ++i) {
     a.fromBufferAttribute(position, i);
-    normal.setXYZ(i, a.x * 0.74, a.y + 0.38, a.z * 0.74);
-    uv.setXY(i, uv.getX(i) * 26, uv.getY(i) * 26);
-    a.multiplyScalar(1 + 0.15 * Math.sin(a.x * 4 + a.z * 7));
-    position.setXYZ(i, a.x, a.y, a.z);
+    const k = 0.44 + (a.y + 1) * 0.35;
+    colors.setXYZ(i, k * (1 + 0.14 * a.y), k, k * (1 - 0.17 * a.y));
+    normal.setXYZ(i, a.x * 0.8, a.y + 0.34, a.z * 0.8);
+    uv.setXY(i, uv.getX(i) * 52, uv.getY(i) * 26);
+    const lobe = Math.sin(a.x * 7 + a.z * 4) * Math.cos(a.z * 8 - a.y * 3);
+    position.setXYZ(i, a.x * (1 + lobe * 0.22), a.y + lobe * 0.27, a.z * (1 + lobe * 0.15));
   }
-  const material = new THREE.MeshStandardMaterial({ map, roughness: 1 });
+  crown.setAttribute("color", colors);
+  const material = new THREE.MeshStandardMaterial({ map, roughness: 1, vertexColors: true });
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", `
+      #include <begin_vertex>
+      #ifdef USE_INSTANCING
+        float phase = dot(instanceMatrix[3].xz, vec2(0.23, 0.19));
+        float lobes = sin(phase + position.x * 6.4 + position.z * 3.8);
+        transformed.y += lobes * 0.19 + position.x * sin(phase) * 0.24;
+        transformed.xz *= 1.0 + 0.17 * cos(lobes * 2.7 + phase);
+      #endif
+    `);
+  };
   // Partition into cullable tiles. Sample every eligible triangle, avoiding a
   // hard cut through the final ridge when one global instance budget fills up.
-  const tiles = new Map<string, number[]>();
+  const tiles = new InstanceTiles(640);
   const tower = ANCHORS.leifeng;
   for (let i = 0; i < index.count; i += 3) {
     a.fromBufferAttribute(p, index.getX(i));
     const distance = Math.hypot(a.x, a.z);
-    if (a.y < 24 || distance > 4250) continue;
+    if (a.y < 15 || distance > 4250) continue;
     b.fromBufferAttribute(p, index.getX(i + 1)).sub(a);
     c.fromBufferAttribute(p, index.getX(i + 2)).sub(a);
     const area = Math.abs(b.x * c.z - b.z * c.x) / 2;
@@ -131,28 +174,16 @@ function fillHills(terrain: THREE.Group, basin: THREE.BufferGeometry, map: THREE
       tree.position.copy(a).addScaledVector(b, t * u).addScaledVector(c, t * (1 - u));
       const { x, y, z } = tree.position;
       const patch = Math.sin(x / 97 + z / 68) + Math.cos(z / 83 - x / 42);
-      if (y < 26 + 5 * patch || patch < -1.64 || Math.hypot(x - tower.x, z - tower.z) < 68) continue;
+      const forestEdge = 20 + 6 * patch + 3 * Math.sin(x / 19 + z / 28);
+      if (y < forestEdge || patch < -1.81 || Math.hypot(x - tower.x, z - tower.z) < 68) continue;
       const radius = 4.5 + 4.2 * rand();
-      tree.position.y += radius * 0.49;
-      tree.scale.set(radius * 1.28, radius * (0.92 + rand() * 0.55), radius);
+      tree.position.y += radius * 0.31;
+      tree.scale.set(radius * 1.46, radius * (0.57 + rand() * 0.51), radius * 1.09);
       tree.rotation.set(rand() * 0.3, rand() * Math.PI * 2, rand() * 0.25);
-      tree.updateMatrix();
-      tint.setRGB(0.29 + rand() * 0.14, 0.78 + patch * 0.08, 0.43);
+      tint.setRGB(0.32 + rand() * 0.18, 0.86 + patch * 0.1, 0.43 + 0.09 * patch);
       tint.multiplyScalar(0.55 + rand() * 0.63);
-      const key = Math.floor(x / 640) + "," + Math.floor(z / 640);
-      let tile = tiles.get(key);
-      if (!tile) tiles.set(key, tile = []);
-      tile.push(...tree.matrix.elements, tint.r, tint.g, tint.b);
+      tiles.add(tree, tint);
     }
   }
-  for (const tile of tiles.values()) {
-    const crowns = new THREE.InstancedMesh(crown, material, tile.length / 19);
-    crowns.name = "hill-canopy";
-    crowns.receiveShadow = true;
-    for (let i = 0; i < crowns.count; i++) {
-      crowns.setMatrixAt(i, tree.matrix.fromArray(tile, i * 19));
-      crowns.setColorAt(i, tint.fromArray(tile, i * 19 + 16));
-    }
-    terrain.add(crowns);
-  }
+  tiles.build(terrain, "hill-canopy", crown, material);
 }

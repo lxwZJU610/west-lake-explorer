@@ -597,18 +597,8 @@ export class MaterialLibrary {
       // ---------------------------------------------------------------------
       // Fine bank detail (P3-1).
       //
-      // The shore band is a narrow ribbon (a lip on the waterline plus a short
-      // landward leg). Its mesh has position + colour only — NO UVs — so a detail
-      // texture cannot be mapped conventionally. Vertex colours carry the broad
-      // gradient (grass -> wet stone -> mud), but nothing at the scale of a person,
-      // which is why the bank reads as a smooth painted strip in close views.
-      //
-      // This generates the detail procedurally from the vertex's WORLD position
-      // instead, so it tiles in metres along the shore with no UV attribute at all:
-      // two octaves of value noise at 1.4 m and 0.45 m, used to darken damp patches
-      // and lighten dry gravel. Amplitude is small (+/-7%): it is surface grain, not
-      // a pattern.
-      // ---------------------------------------------------------------------
+      // Retain world-space damp patches in both the procedural fallback and
+      // the detailed version, which adds metre-scaled soil UVs after loading.
       m.onBeforeCompile = (shader) => {
         shader.vertexShader = shader.vertexShader
           .replace(
