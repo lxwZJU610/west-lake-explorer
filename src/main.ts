@@ -642,7 +642,7 @@ async function buildWorld(manager: SceneManager, mats: MaterialLibrary): Promise
     label: "生成湖面",
     detail: "波纹与倒影着色器",
     run: async () => {
-      if (new URLSearchParams(location.search).get("water") === "cozy") {
+      if (new URLSearchParams(location.search).get("water") !== "fft") {
         const {buildCozyLake} = await import("./water/CozyLake");
         state.water = await buildCozyLake(manager, rig.camera, tierName);
         return;
