@@ -38,6 +38,7 @@ import { ATMOSPHERE, buildLighting, type LightingResult, type DaylightMode } fro
 import { buildCity, loadCity } from "./scene/Hangzhou";
 import { loadDetails, detailTerrain } from "./scene/DetailAssets";
 import { buildBuildings, type BuildingsResult } from "./buildings/Buildings";
+import { resolveBridgePlacements, sampleBridgeDeckHeight } from "./buildings/Bridges";
 import { buildVegetation, type VegetationResult } from "./vegetation/Vegetation";
 import {
   buildDebugOverlay,
@@ -1068,6 +1069,7 @@ async function boot(): Promise<void> {
   // ---------------------------------------------------------------------------
   {
     const builtWorld = world;
+    const bridgePlacements = resolveBridgePlacements(builtWorld.terrain);
     rig.setCollisionSampler({
       heightAt: (x, z) => {
         // CAUSEWAY DECKS ARE NOT PART OF THE TERRAIN GRID.
@@ -1089,6 +1091,11 @@ async function boot(): Promise<void> {
           if (distToPolyline(x, z, line.centreline.map((p) => [p.x, p.z])) <= deck.width / 2) {
             h = Math.max(h, deck.height);
           }
+        }
+        // Include the rendered bridge surface above the causeway.
+        for (const bridge of bridgePlacements) {
+          const bridgeY = sampleBridgeDeckHeight(bridge, x, z);
+          if (bridgeY !== undefined) h = Math.max(h, bridgeY);
         }
         return h;
       },

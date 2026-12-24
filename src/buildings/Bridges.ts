@@ -458,7 +458,6 @@ export function archBridgeGeometry(spec: BridgeSpec): BridgeGeometry {
   // about -0.95 m, so 2.2 m of pier puts the foot at -1.65 m — buried, without
   // inflating the bridge's overall height (which the scale checks bound at 8 m).
   const springBelow = 2.2;
-  const deckSlab = 0.42;
 
   const mass: number[] = [];
   const deck: number[] = [];
@@ -533,12 +532,13 @@ export function archBridgeGeometry(spec: BridgeSpec): BridgeGeometry {
   }
 
   // --- 2. Approach boxes beyond the opening -------------------------------
-  const approachTop = deckRise + deckSlab;
+  // Upper sides follow the spandrel; paving supplies the top.
+  const approachTop = deckRise - 0.07;
   for (const side of [-1, 1]) {
     const xa = side * halfSpan;
     const xb = side * halfDeck;
     for (const z of [-halfWidth, halfWidth]) {
-      quad(mass, v(xa, -springBelow, z), v(xb, -springBelow, z), v(xb, approachTop, z), v(xa, rise + deckSlab, z));
+      quad(mass, v(xa, -springBelow, z), v(xb, -springBelow, z), v(xb, 0, z), v(xa, 0, z));
     }
     quad(
       mass,
@@ -546,13 +546,6 @@ export function archBridgeGeometry(spec: BridgeSpec): BridgeGeometry {
       v(xb, -springBelow, halfWidth),
       v(xb, approachTop, halfWidth),
       v(xb, approachTop, -halfWidth)
-    );
-    quad(
-      mass,
-      v(xa, rise + deckSlab, -halfWidth),
-      v(xb, approachTop, -halfWidth),
-      v(xb, approachTop, halfWidth),
-      v(xa, rise + deckSlab, halfWidth)
     );
   }
 
@@ -578,16 +571,16 @@ export function archBridgeGeometry(spec: BridgeSpec): BridgeGeometry {
     quad(
       deck,
       v(x0, y0 - 0.07, -halfWidth),
-      v(x1, y1 - 0.07, -halfWidth),
+      v(x0, y0 - 0.07, halfWidth),
       v(x1, y1 - 0.07, halfWidth),
-      v(x0, y0 - 0.07, halfWidth)
+      v(x1, y1 - 0.07, -halfWidth)
     );
     quad(
       paving,
       v(x0, y0, -halfWidth + 0.02),
-      v(x1, y1, -halfWidth + 0.02),
+      v(x0, y0, halfWidth - 0.02),
       v(x1, y1, halfWidth - 0.02),
-      v(x0, y0, halfWidth - 0.02)
+      v(x1, y1, -halfWidth + 0.02)
     );
   }
 
@@ -605,6 +598,10 @@ export function archBridgeGeometry(spec: BridgeSpec): BridgeGeometry {
   const massGeo = mk(mass);
   const deckGeo = mk(deck);
   const pavingGeo = mk(paving);
+  // Project paving UVs in local metres, like the causeway deck.
+  const pavingUV: number[] = [];
+  for (let i = 0; i < paving.length; i += 3) pavingUV.push(paving[i], paving[i + 2]);
+  pavingGeo.setAttribute("uv", new THREE.Float32BufferAttribute(pavingUV, 2));
   const triangles =
     (massGeo.attributes.position.count + deckGeo.attributes.position.count + pavingGeo.attributes.position.count + parapets.attributes.position.count) /
     3;
@@ -635,6 +632,26 @@ function deckProfile(
   // At the ends (t = 1) the profile must reach the CAUSEWAY DECK, not zero: the
   // bridge is a hump in an embankment, so its approaches are at deck level.
   return base + rise * 0.38 * (1 - eased);
+}
+// Sample the same segmented paving surface for the walking camera.
+export function sampleBridgeDeckHeight(placed: PlacedBridge, x: number, z: number): number | undefined {
+  const spec = placed.spec;
+  const dx = x - placed.center[0];
+  const dz = z - placed.center[1];
+  const along = dx * placed.direction[0] + dz * placed.direction[1];
+  const across = -dx * placed.direction[1] + dz * placed.direction[0];
+  const halfSpan = spec.span / 2;
+  const halfDeck = halfSpan + spec.span * 0.42;
+  if (Math.abs(along) > halfDeck || Math.abs(across) > spec.width / 2) return undefined;
+  const base = spec.causeway ? Math.max(0.8, CAUSEWAY_DECK_HEIGHT[spec.causeway] - 0.55) : spec.rise * 0.38;
+  const steps = 24; // Match the deck tessellation above.
+  const segment = ((along + halfDeck) / (2 * halfDeck)) * steps;
+  const i = Math.min(steps - 1, Math.floor(segment));
+  const x0 = -halfDeck + (2 * halfDeck * i) / steps;
+  const x1 = -halfDeck + (2 * halfDeck * (i + 1)) / steps;
+  const y0 = deckProfile(x0, halfSpan, halfDeck, spec.rise, base);
+  const y1 = deckProfile(x1, halfSpan, halfDeck, spec.rise, base);
+  return placed.springingY + y0 + (y1 - y0) * (segment - i);
 }
 
 /** 石栏杆 parapet walls along both sides of the bridge. */
@@ -851,7 +868,7 @@ export function buildCausewayProps(
           const px = placed.center[0] + dir[0] * t * side + nx * (spec.width / 2 + 0.2) * s2;
           const pz = placed.center[1] + dir[1] * t * side + nz * (spec.width / 2 + 0.2) * s2;
           const g = new THREE.BoxGeometry(1.2, 0.3, 0.34);
-          g.rotateY(Math.atan2(dir[0], dir[1]));
+          g.rotateY(Math.atan2(dir[0], dir[1]) - Math.PI / 2);
           g.translate(px, deckY + 0.15, pz);
           bucket.add(stoneMat, g);
         }
@@ -859,13 +876,13 @@ export function buildCausewayProps(
     }
 
     // Landing slabs at each end so the deck transition is not a hard edge. They
-    // sit flush with the causeway deck (top face level with it).
+    // sit 2 cm above the causeway deck to avoid coplanar flicker.
     for (const side of [-1, 1]) {
       const px = placed.center[0] + dir[0] * halfDeck * side;
       const pz = placed.center[1] + dir[1] * halfDeck * side;
       const g = new THREE.BoxGeometry(2.2, 0.26, spec.width + 0.8);
-      g.rotateY(Math.atan2(dir[0], dir[1]));
-      g.translate(px, deckY - 0.13, pz);
+      g.rotateY(Math.atan2(dir[0], dir[1]) - Math.PI / 2);
+      g.translate(px, deckY - 0.11, pz);
       bucket.add(pavingMat, g);
     }
   }

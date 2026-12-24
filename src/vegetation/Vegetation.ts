@@ -1298,7 +1298,8 @@ export async function buildVegetation(
                 // The two sides previously used the same `along` base, so the
                 // avenue was mirror-symmetric about the centreline — another cue
                 // that reads as artificial. Each side now gets its own shift.
-                const sideJitter = (rngCauseway() - 0.5) * spacing * 0.9;
+                let sideJitter = (rngCauseway() - 0.5) * spacing * 0.9;
+                if (onBridgeSpan(alongM + sideJitter)) sideJitter = 0;
                 const along = px + ux * sideJitter;
                 const across = clamp(
                   sign * frac * half + (rngCauseway() - 0.5) * 2.2,

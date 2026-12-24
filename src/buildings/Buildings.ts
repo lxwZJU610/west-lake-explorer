@@ -500,6 +500,9 @@ export function buildBuildings(
           const px = s.x + nx * side * (s.width / 2 - 1.2);
           const pz = s.z + nz * side * (s.width / 2 - 1.2);
           const kindRoll = i % 3;
+          // Bank steps and rails use a fixed width and an already-offset origin.
+          // Omit them on Su Causeway until they can follow the surveyed bank.
+          if (key === "sudi" && kindRoll !== 1) return;
           props.push({
             kind: kindRoll === 0 ? "steps" : kindRoll === 1 ? "lamp" : "rail",
             x: px,
