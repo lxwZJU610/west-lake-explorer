@@ -11,6 +11,12 @@ import { extendGrid, trimGrid } from "./cozyGrid";
 export async function buildCozyLake(manager: SceneManager, camera: T.PerspectiveCamera,
   tier: QualityTier) {
   const {scene, renderer} = manager;
+  const initialNear = camera.near;
+  function setNear(near: number) {
+    if (camera.near === near) return;
+    camera.near = near;
+    camera.updateProjectionMatrix();
+  }
   // Opt-in optical calibration. Leave wave forcing and native lake defaults intact.
   const tinted = new URLSearchParams(location.search).get("tint") === "west";
   const lake = new Water({
@@ -58,6 +64,10 @@ export async function buildCozyLake(manager: SceneManager, camera: T.Perspective
     update(seconds: number) {
       const dt = last < 0 ? 0 : T.MathUtils.clamp(seconds-last,0,0.1);
       last = seconds;
+      // At 4.8 km a 0.5 m near plane quantises 24-bit depth in ~2.75 m
+      // steps. Preserve the normal camera below the hills and separate the
+      // water from the shallow bed at altitude without lifting its surface.
+      setNear(Math.max(initialNear, Math.min(32, (camera.position.y - 800) / 100)));
       lake.update(dt);
       trimGrid(mesh.geometry, camera.position.x, camera.position.z);
     },
@@ -72,6 +82,7 @@ export async function buildCozyLake(manager: SceneManager, camera: T.Perspective
     },
     diagnostics() { return {chop, calm:lake.look.calm, reflectionScale:lake.look.reflection}; },
     dispose() {
+      setNear(initialNear);
       lake.dispose();
     }
   };
