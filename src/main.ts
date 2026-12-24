@@ -38,7 +38,7 @@ import { ATMOSPHERE, buildLighting, type LightingResult, type DaylightMode } fro
 import { buildCity, loadCity } from "./scene/Hangzhou";
 import { loadDetails, detailTerrain } from "./scene/DetailAssets";
 import { buildBuildings, type BuildingsResult } from "./buildings/Buildings";
-import { resolveBridgePlacements, sampleBridgeDeckHeight } from "./buildings/Bridges";
+import { sampleBridgeDeckHeight } from "./buildings/Bridges";
 import { buildVegetation, type VegetationResult } from "./vegetation/Vegetation";
 import {
   buildDebugOverlay,
@@ -624,7 +624,8 @@ async function buildWorld(manager: SceneManager, mats: MaterialLibrary): Promise
     run: async () => {
       // `buildTerrain` is async now: it yields to the browser inside its longest vertex
       // loop so the page keeps painting instead of freezing for several seconds.
-      const terrain = await buildTerrain(mats, tier.terrainSize, tier.terrainSegments);
+      const terrain = await buildTerrain(mats, tier.terrainSize, tier.terrainSegments,
+        loading?.then(assets => !!assets?.yingbo));
       const city = await cityData;
       if (city) buildCity(terrain, city);
       details = await loading;
@@ -669,6 +670,7 @@ async function buildWorld(manager: SceneManager, mats: MaterialLibrary): Promise
     run: () => {
       state.buildings = buildBuildings(mats, state.terrain!, {
         tower: details?.tower,
+        yingbo: details?.yingbo,
         skipFurniture: tierName === "low",
       });
       manager.scene.add(state.buildings.group);
@@ -1069,7 +1071,7 @@ async function boot(): Promise<void> {
   // ---------------------------------------------------------------------------
   {
     const builtWorld = world;
-    const bridgePlacements = resolveBridgePlacements(builtWorld.terrain);
+    const bridgePlacements = builtWorld.buildings.bridgePlacements;
     rig.setCollisionSampler({
       heightAt: (x, z) => {
         // CAUSEWAY DECKS ARE NOT PART OF THE TERRAIN GRID.

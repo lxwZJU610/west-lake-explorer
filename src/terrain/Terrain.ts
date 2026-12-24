@@ -428,7 +428,8 @@ function yieldToBrowser(): Promise<void> {
 export async function buildTerrain(
   mats: MaterialLibrary,
   size = 11000,
-  segments = 300
+  segments = 300,
+  yingboReady?: Promise<boolean>
 ): Promise<TerrainResult> {
   const group = new THREE.Group();
   group.name = "terrain";
@@ -2197,7 +2198,25 @@ export async function buildTerrain(
     // The water mesh now extends UNDER the causeway footprint (see Water.ts
     // `causewayKeep`), so the strip between the revetment and the open lake is
     // covered by real water like everywhere else — no apron geometry needed.
-    const parts = ribbonGeometry(line, spec.width, spec.height, walkWidth, widths, openings);
+    // Interrupt only the Su Causeway ribbon, leaving the original fallback intact.
+    let cut = -1;
+    if (spec.key === "sudi" && await yingboReady) {
+      const [a, b] = LINEAR_FEATURES.yingboqiao[0];
+      const near = (p: Point2, q: Point2) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.1;
+      const i = line.findIndex((p, k) => k > 0 && (
+        (near(line[k - 1], a) && near(p, b)) || (near(line[k - 1], b) && near(p, a))
+      ));
+      if (i > 0) {
+        const p = line[i - 1], q = line[i];
+        const dx = q[0] - p[0], dz = q[1] - p[1];
+        const at = (t: number): Point2 => [p[0] + dx * t, p[1] + dz * t];
+        const offset = 6 / Math.hypot(dx, dz);
+        line.splice(i, 0, at(0.5 - offset), at(0.5 + offset));
+        widths?.splice(i, 0, widths[i - 1], widths[i]);
+        cut = i;
+      }
+    }
+    const parts = ribbonGeometry(line, spec.width, spec.height, walkWidth, widths, openings, cut);
 
 
     if (parts.deck) {
@@ -2447,7 +2466,8 @@ function ribbonGeometry(
    * (people walk across the bridge), but below it the wall opens so a boat can
    * see through the arch instead of facing a solid embankment.
    */
-  openings: { start: number; end: number }[] = []
+  openings: { start: number; end: number }[] = [],
+  cut = -1
 ): RibbonParts {
   if (line.length < 2) return { deck: null, verge: null, wall: null };
   const COPING_W = 0.55; // width of the stone coping course
@@ -2596,7 +2616,18 @@ function ribbonGeometry(
   for (let i = 0; i < pts.length - 1; i++) {
     const v0 = along[i];
     const v1 = along[i + 1];
-
+    if (keep[i] === cut) {
+      // Stone retaining faces run across both banks behind the bridge piers.
+      for (const j of [i, i + 1]) {
+        const a = j === i ? copeOuter[j] : copeOuterR[j];
+        const b = j === i ? copeOuterR[j] : copeOuter[j];
+        const w = Math.hypot(a[0] - b[0], a[1] - b[1]);
+        pushQuad(wallPos, wallUv, wallIdx,
+          v3(a, TOE_Y), v3(b, TOE_Y), v3(b, deckY), v3(a, deckY),
+          [0, 0], [w, 0], [w, deckY - TOE_Y], [0, deckY - TOE_Y]);
+      }
+      continue;
+    }
 
     // --- paved walkway down the middle (UVs in metres: u across, v along) --
     pushQuad(

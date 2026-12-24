@@ -209,6 +209,7 @@ export const BRIDGE_SPECS: BridgeSpec[] = [
 ];
 
 export interface PlacedBridge {
+  modelDeck?: (along: number, across: number) => number | undefined;
   spec: BridgeSpec;
   /** Deck centre in scene metres. */
   center: Point2;
@@ -640,6 +641,7 @@ export function sampleBridgeDeckHeight(placed: PlacedBridge, x: number, z: numbe
   const dz = z - placed.center[1];
   const along = dx * placed.direction[0] + dz * placed.direction[1];
   const across = -dx * placed.direction[1] + dz * placed.direction[0];
+  if (placed.modelDeck) return placed.modelDeck(along, across);
   const halfSpan = spec.span / 2;
   const halfDeck = halfSpan + spec.span * 0.42;
   if (Math.abs(along) > halfDeck || Math.abs(across) > spec.width / 2) return undefined;
@@ -743,7 +745,8 @@ export interface BridgesResult {
  */
 export function buildBridges(
   mats: MaterialLibrary,
-  terrain: { heightAt: (x: number, z: number) => number }
+  terrain: { heightAt: (x: number, z: number) => number },
+  yingbo?: THREE.Group
 ): BridgesResult {
   const placements = resolveBridgePlacements(terrain);
   const groups: BridgesResult["groups"] = [];
@@ -752,6 +755,30 @@ export function buildBridges(
   const stoneMat = mats.dressedStone();
   const pavingMat = mats.paving();
   const parapetMat = mats.dressedStone();
+  const modelMaterials = new Set<THREE.Material>();
+  if (yingbo) {
+    const blocks = stoneMat.clone();
+    blocks.color.setHex(0x837e74);
+    const slabs = stoneMat.clone();
+    slabs.color.setHex(0xaaa69a);
+    modelMaterials.add(blocks).add(slabs);
+    const originals = new Set<THREE.Material>();
+    yingbo.traverse(child => {
+      if (!(child instanceof THREE.Mesh)) return;
+      shadowed(child);
+      if (child.name === "Text") {
+        modelMaterials.add(child.material);
+        return;
+      }
+      originals.add(child.material);
+      if (child.name === "deck-Paving") {
+        // Seat the exported pavers on the masonry instead of floating 20 cm above it.
+        child.position.y -= 0.21;
+        child.material = slabs;
+      } else child.material = child.name === "body" ? blocks : stoneMat;
+    });
+    for (const mat of originals) mat.dispose();
+  }
 
   // Geometry cache keyed by section size so repeated bridges share buffers.
   const cache = new Map<string, BridgeGeometry>();
@@ -767,7 +794,24 @@ export function buildBridges(
 
   for (const placed of placements) {
     const { spec } = placed;
-    const geo = geometryFor(spec);
+    const model = spec.id === "yingboqiao" ? yingbo : undefined;
+    if (model) {
+      const way = LINEAR_FEATURES.yingboqiao[0];
+      const a = way[0], b = way[way.length - 1];
+      placed.center = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      placed.direction = polylineDirection(way);
+      placed.springingY = CAUSEWAY_DECK_HEIGHT.sudi - 3.04;
+      placed.crownY = placed.springingY + 4.07;
+      placed.groundY = terrain.heightAt(...placed.center);
+      // Blender deck climbs 0.9 m to the quarter point, then 0.3 m to the ridge.
+      placed.modelDeck = (along, across) => {
+        const x = Math.abs(along);
+        if (x > 8.5 || Math.abs(across) > 3.5) return undefined;
+        return CAUSEWAY_DECK_HEIGHT.sudi + (x <= 4.25
+          ? 1.2 - 0.3 * x / 4.25
+          : 0.9 * (8.5 - x) / 4.25);
+      };
+    }
 
     const group = new THREE.Group();
     group.name = `bridge-${spec.id}`;
@@ -785,6 +829,12 @@ export function buildBridges(
     // the waterline on their own.
     group.position.set(placed.center[0], placed.springingY, placed.center[1]);
 
+    if (model) {
+      group.add(model);
+      groups.push({ id: spec.id, name: spec.name, object: group, placed });
+      continue;
+    }
+    const geo = geometryFor(spec);
     const massMesh = shadowed(new THREE.Mesh(geo.mass, stoneMat));
     massMesh.name = `${spec.id}-mass`;
     group.add(massMesh);
@@ -807,6 +857,10 @@ export function buildBridges(
   return {
     groups,
     dispose: () => {
+      yingbo?.traverse(child => {
+        if (child instanceof THREE.Mesh) child.geometry.dispose();
+      });
+      if (yingbo) for (const mat of modelMaterials) mat.dispose();
       for (const g of cache.values()) {
         g.mass.dispose();
         g.deck.dispose();
@@ -838,6 +892,7 @@ export function buildCausewayProps(
 
   for (const b of bridges) {
     const { placed } = b;
+    if (placed.modelDeck) continue; // Imported abutments and kerbs already meet the path.
     const spec = b.placed.spec;
     const dir = placed.direction;
     const [nx, nz] = perpXZ(dir[0], dir[1]);

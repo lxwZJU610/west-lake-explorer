@@ -33,7 +33,7 @@ import type { Point2 } from "../core/types";
 import { buildLeifengPagoda, LEIFENG_TOTAL_HEIGHT } from "./LeifengPagoda";
 import { buildBaochuPagoda, BAOCHU_TOTAL_HEIGHT } from "./BaochuPagoda";
 import { buildLakesidePromenade } from "./Promenade";
-import { buildBridges, buildCausewayProps, resolveBridgePlacements } from "./Bridges";
+import { buildBridges, buildCausewayProps, type PlacedBridge } from "./Bridges";
 import { buildThreePools, SANTAN_SPACING, SANTAN_TOWER_HEIGHT } from "./ThreePools";
 import {
   buildCausewayFurniture,
@@ -55,6 +55,7 @@ export interface BuildingExportable {
 }
 
 export interface BuildingsResult {
+  bridgePlacements: PlacedBridge[];
   group: THREE.Group;
   exportables: BuildingExportable[];
   /**
@@ -76,6 +77,7 @@ export interface BuildingsResult {
 
 export interface BuildingsOptions {
   tower?: THREE.Group;
+  yingbo?: THREE.Group;
   /** Skip the two big pagodas (useful for the low quality tier). */
   skipPagodas?: boolean;
   /** Skip causeway furniture, which is many small merged meshes. */
@@ -288,7 +290,8 @@ export function buildBuildings(
   const otherBridgesGroup = makeExportGroup("other-bridges", "锦带桥·西泠桥");
   group.add(duanqiaoGroup, sudiGroup, otherBridgesGroup);
 
-  const bridges = buildBridges(mats, terrain);
+  const bridges = buildBridges(mats, terrain, opts.yingbo);
+  const bridgePlacements = bridges.groups.map(b => b.placed);
   disposers.push(bridges.dispose);
   const sudiBridgePlacements: { id: string; object: THREE.Group }[] = [];
 
@@ -480,7 +483,6 @@ export function buildBuildings(
 
       // 石阶 down to the water: choose samples away from bridges so a stair
       // never lands inside a bridge abutment.
-      const bridgePlacements = resolveBridgePlacements(terrain);
       const bridgeDist = (x: number, z: number): number => {
         let best = Infinity;
         for (const b of bridgePlacements) {
@@ -608,6 +610,7 @@ export function buildBuildings(
 
   return {
     group,
+    bridgePlacements,
     exportables,
     setSantanGlow: (lightIntensity: number, paperIntensity: number) => {
       santanGlow?.(lightIntensity, paperIntensity);

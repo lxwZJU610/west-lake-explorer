@@ -29,12 +29,21 @@ async function loadMaps(surface: string): Promise<Maps> {
 export async function loadDetails() {
   const loader = new GLTFLoader();
   const surfaces = new Set([...Object.values(surfaceNames), "forest_ground_04"]);
-  const [tower, grove, forest, entries, asphalt] = await Promise.all([
+  const [tower, grove, forest, entries, asphalt, yingbo] = await Promise.all([
     loader.loadAsync("./models/leifeng.glb"),
     loader.loadAsync("./models/grove.glb"),
     loader.loadAsync("./models/forest.glb"),
     Promise.all([...surfaces].map(async (s) => [s, await loadMaps(s)] as const)),
     loadMaps("clean_asphalt").catch(() => null),
+    loader.loadAsync("./models/yingbo-bridge-study.glb").then(({ scene }) => {
+      if (!scene.getObjectByName("body") || !scene.getObjectByName("deck-Paving")) {
+        throw new Error("Incomplete Yingbo bridge");
+      }
+      return scene;
+    }).catch(error => {
+      console.warn("Using procedural Yingbo bridge", error);
+      return undefined;
+    }),
   ]);
   const maps = new Map(entries);
   grove.scene.add(forest.scene);
@@ -58,7 +67,7 @@ export async function loadDetails() {
       m.normalScale.setScalar(0.62);
     });
   }
-  return { asphalt, tower: tower.scene, grove: grove.scene, ground: maps.get("forest_ground_04")! };
+  return { asphalt, yingbo, tower: tower.scene, grove: grove.scene, ground: maps.get("forest_ground_04")! };
 }
 
 // Sample the rendered basin so the exposed rock shares the terrain's actual elevation.
