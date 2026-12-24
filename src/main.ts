@@ -1759,8 +1759,14 @@ function setSnapshotCamera(spec: SnapshotCameraSpec | null): unknown {
 // Global teardown
 // ---------------------------------------------------------------------------
 
-window.addEventListener("beforeunload", () => {
+// A cached page still owns its GPU resources and can resume on pageshow.
+window.addEventListener("pagehide", (event) => {
+  if (event.persisted) return;
   scene?.stop();
+  world?.water.dispose();
+  reflectionHandle?.dispose();
+  reflectionHandle = null;
+  world = null;
 });
 
 // Kick off, with a timeout that reports instead of hanging.

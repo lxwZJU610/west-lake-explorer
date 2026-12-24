@@ -1764,6 +1764,14 @@ export function buildWater(
       uniforms.uReflectionStrength.value = texture ? strength : 0;
     },
     dispose: () => {
+      mesh.removeFromParent();
+      causewayGeo?.dispose();
+      if (lakeSim) {
+        const debug = window as Window & { __LAKE_SIM__?: LakeSim };
+        if (debug.__LAKE_SIM__ === lakeSim) delete debug.__LAKE_SIM__;
+        lakeSim.dispose();
+        lakeSim = null;
+      }
       shoreField.texture.dispose();
       geo.dispose();
       material.dispose();
