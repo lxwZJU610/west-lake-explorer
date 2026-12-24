@@ -49,13 +49,23 @@ export async function buildCozyLake(manager: SceneManager, camera: T.Perspective
   const skyZenith = new T.Color(), skyHorizon = new T.Color(), fogColor = new T.Color();
   const {calm, reflection} = lake.look;
   let last = -1, chop = 0;
+  let gridX = NaN, gridZ = NaN;
+  let zenith = -1, horizon = -1, fog = -1, density = NaN;
   return {
     mesh,
     setEnvironment(f: EnvironmentFrame) {
-      skyZenith.setHex(f.zenith);
-      skyHorizon.setHex(f.horizon);
-      fogColor.setHex(f.fogColor);
-      lake.setEnvironment({sunDir,skyZenith,skyHorizon,fogColor,fogDensity:f.fogDensity});
+      // setEnvironment copies its options. The sun vector remains live between changes.
+      if (zenith !== f.zenith || horizon !== f.horizon ||
+          fog !== f.fogColor || density !== f.fogDensity) {
+        zenith = f.zenith;
+        horizon = f.horizon;
+        fog = f.fogColor;
+        density = f.fogDensity;
+        skyZenith.setHex(zenith);
+        skyHorizon.setHex(horizon);
+        fogColor.setHex(fog);
+        lake.setEnvironment({sunDir, skyZenith, skyHorizon, fogColor, fogDensity: density});
+      }
       chop = f.waterChop;
       lake.look.calm = Math.max(0,calm-chop*0.6);
       lake.look.reflection = reflection*f.reflectionFactor;
@@ -69,7 +79,13 @@ export async function buildCozyLake(manager: SceneManager, camera: T.Perspective
       // water from the shallow bed at altitude without lifting its surface.
       setNear(Math.max(initialNear, Math.min(32, (camera.position.y - 800) / 100)));
       lake.update(dt);
-      trimGrid(mesh.geometry, camera.position.x, camera.position.z);
+      // The radial draw range depends only on the horizontal eye position.
+      const { x, z } = camera.position;
+      if (gridX !== x || gridZ !== z) {
+        trimGrid(mesh.geometry, x, z);
+        gridX = x;
+        gridZ = z;
+      }
     },
     // The facade clears tRefl in update(). Bind the host's only mirror afterwards.
     setReflection(texture: T.Texture|null, matrix: T.Matrix4, strength: number) {
