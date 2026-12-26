@@ -20,6 +20,12 @@ try {
   const tier = { fadeNear: 0, fadeFar: 110, castShadow: true, receiveShadow: true };
   const mesh = inst.createMesh("trees", geometry, material, slot.matrices, tier, slot);
   inst.trackTier(mesh, tier, slot);
+  const attributes = [mesh.instanceMatrix, mesh.instanceColor, mesh.geometry.getAttribute("instancePhase")];
+  function checkUploads(count) {
+    for (const attribute of attributes) {
+      assert.deepEqual(attribute.updateRanges, count ? [{ start: 0, count: count * attribute.itemSize }] : []);
+    }
+  }
   function check(visible, all) {
     inst.setCameraPosition(camera);
     inst.updateLod();
@@ -44,16 +50,31 @@ try {
   }
   // The crown touching the right edge must survive even though its centre is outside.
   check([2, 3], [1, 2, 3]);
+  // Two visible trees, three also needed by the mirror, capacity for four.
+  checkUploads(3);
+  for (const attribute of attributes) attribute.clearUpdateRanges();
   const version = mesh.instanceMatrix.version;
   check([2, 3], [1, 2, 3]);
+  checkUploads(0);
   assert.equal(mesh.instanceMatrix.version, version);
   camera.lookAt(0, 0, 20);
   check([1], [1, 2, 3]);
+  checkUploads(3);
   camera.lookAt(0, 20, 0);
   check([], [1, 2, 3]);
   camera.position.z = -100;
   camera.lookAt(0, 0, -120);
   check([4], [2, 3, 4]);
+  // An unrendered larger update must survive a smaller pending update.
+  camera.position.z = 120;
+  camera.lookAt(0, 0, 0);
+  check([1], [1]);
+  checkUploads(3);
+  for (const attribute of attributes) attribute.clearUpdateRanges();
+  camera.position.z = -200;
+  camera.lookAt(0, 0, 0);
+  check([4], [4]);
+  checkUploads(1);
   inst.dispose();
   console.log("Vegetation camera, edge, LOD, instance attributes and full pass counts OK");
 } finally {

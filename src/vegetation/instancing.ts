@@ -27,6 +27,18 @@
  */
 import * as THREE from "three";
 
+// The backing arrays cover the entire lake. Only the compacted prefix is
+// used, including the off-camera tail needed for mirrors and shadows.
+function uploadActive(attribute: THREE.BufferAttribute, count: number): void {
+  // Preserve any pending larger prefix if rendering skipped a frame.
+  const length = count * attribute.itemSize;
+  if (!attribute.updateRanges.length || attribute.updateRanges[0].count < length) {
+    attribute.clearUpdateRanges();
+    attribute.addUpdateRange(0, length);
+  }
+  attribute.needsUpdate = true;
+}
+
 /** Camera-to-instance distance range in metres, excluding the upper bound. */
 export interface TierOptions {
   /** Distance below which this tier is hidden (mutual exclusion with the LOD below). */
@@ -383,6 +395,12 @@ export class VegetationInstancer {
       mesh.count = count;
       mesh.visible = count > 0;
       if (!changed) continue;
+      if (batch) {
+        uploadActive(mesh.instanceMatrix, count);
+        if (mesh.instanceColor) uploadActive(mesh.instanceColor, count);
+        if (phase instanceof THREE.BufferAttribute) uploadActive(phase, count);
+        continue;
+      }
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       if (phase) phase.needsUpdate = true;
