@@ -139,8 +139,8 @@ export interface CorrectionResult {
  * Supplied by the app so this module stays free of scene-graph dependencies.
  */
 export interface CollisionSampler {
-  /** Ground height at a scene position, metres above the lake plane. */
-  heightAt(x: number, z: number): number;
+  /** Null means no walkable ground. Water remains an independent geographic query. */
+  walkableSurfaceAt(x: number, z: number): import("./WalkableSurface").WalkableSurface | null;
   /** True when the position is over water. */
   isWaterAt(x: number, z: number): boolean;
   /**
@@ -167,11 +167,10 @@ export function minimumHeight(
   z: number,
   spec: ViewModeSpec
 ): number {
-  const ground = sampler.heightAt(x, z);
+  const surface = sampler.walkableSurfaceAt(x, z);
   const obstacle = sampler.obstacleHeightAt(x, z);
-  // Over water the ground sample is the lake bed (negative); the camera should stay
-  // above the surface plus its eye height, not above the bed.
-  const base = sampler.isWaterAt(x, z) ? 0 : Math.max(0, ground);
+  // Zero is only the camera clearance datum over open water, never a walking hit.
+  const base = Math.max(0, surface?.height ?? 0);
   const solid = Math.max(base, obstacle);
   return solid + spec.eyeHeight;
 }

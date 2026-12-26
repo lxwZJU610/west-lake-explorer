@@ -29,8 +29,7 @@ import { EnvironmentController } from "./environment/EnvironmentController";
 import { buildPrecipitation } from "./environment/Precipitation";
 import { buildEnvironmentPanel } from "./ui/EnvironmentPanel";
 import { createSnowCover } from "./environment/SnowCover";
-import { buildTerrain, CAUSEWAY_DECKS, __terrainTimings, type TerrainResult } from "./terrain/Terrain";
-import { distToPolyline } from "./core/geo";
+import { buildTerrain, __terrainTimings, type TerrainResult } from "./terrain/Terrain";
 import type { buildCozyLake } from "./water/CozyLake";
 import { buildWater, type WaterResult } from "./water/Water";
 import { createPlanarReflection, REFLECTION_EXCLUDE_LAYER } from "./water/PlanarReflection";
@@ -38,7 +37,7 @@ import { ATMOSPHERE, buildLighting, type LightingResult, type DaylightMode } fro
 import { buildCity, loadCity } from "./scene/Hangzhou";
 import { loadDetails, detailTerrain } from "./scene/DetailAssets";
 import { buildBuildings, type BuildingsResult } from "./buildings/Buildings";
-import { sampleBridgeDeckHeight } from "./buildings/Bridges";
+import { createWalkableSurfaceAt } from "./controls/WalkableSurface";
 import { buildVegetation, type VegetationResult } from "./vegetation/Vegetation";
 import {
   buildDebugOverlay,
@@ -1073,34 +1072,7 @@ async function boot(): Promise<void> {
     const builtWorld = world;
     const bridgePlacements = builtWorld.buildings.bridgePlacements;
     rig.setCollisionSampler({
-      heightAt: (x, z) => {
-        // CAUSEWAY DECKS ARE NOT PART OF THE TERRAIN GRID.
-        //
-        // `terrain.heightAt` answers "what is the ground here", and on a causeway the
-        // ground under the deck is the lake bed / low bank (~0.5 m). The walkable surface
-        // is the extruded deck 2.4-3.4 m above it, built by a different module. Taking the
-        // terrain literally put the eye-level camera at 0.5 + 1.65 = 2.15 m — i.e. below
-        // the deck it is supposed to be standing on, with the walkway surface cutting
-        // through the view.
-        //
-        // So the sampler reports the maximum of the terrain and any causeway deck the
-        // point lies on. This is the "simplified but verified collision body" the brief
-        // allows where the terrain grid does not model a surface.
-        let h = builtWorld.terrain.heightAt(x, z);
-        for (const deck of CAUSEWAY_DECKS) {
-          const line = CAUSEWAYS[deck.key];
-          if (!line) continue;
-          if (distToPolyline(x, z, line.centreline.map((p) => [p.x, p.z])) <= deck.width / 2) {
-            h = Math.max(h, deck.height);
-          }
-        }
-        // Include the rendered bridge surface above the causeway.
-        for (const bridge of bridgePlacements) {
-          const bridgeY = sampleBridgeDeckHeight(bridge, x, z);
-          if (bridgeY !== undefined) h = Math.max(h, bridgeY);
-        }
-        return h;
-      },
+      walkableSurfaceAt: createWalkableSurfaceAt(builtWorld.terrain, bridgePlacements, tier.terrainSize),
       isWaterAt: (x, z) => builtWorld.terrain.isWaterAt(x, z),
       obstacleHeightAt: (x, z) => {
         let best = 0;

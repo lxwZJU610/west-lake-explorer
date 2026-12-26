@@ -418,7 +418,7 @@ export class CameraRig {
     // target to the ground keeps a real downward angle on flat ground and still prevents the
     // "camera above its target on a hill" polar-clamp problem, because the floor under the
     // TARGET rises with the hill too.
-    const targetGroundY = Math.max(0, this.sampler.heightAt(target.x, target.z));
+    const targetGroundY = Math.max(0, this.sampler.walkableSurfaceAt(target.x, target.z)?.height ?? 0);
     if (target.y < targetGroundY) target.y = targetGroundY;
 
     const result = correctPosition(

@@ -28,7 +28,7 @@
     "stage2:shots": "node tools/cdp-stage2-shots.mjs",
     "stage2:compare": "python tools/build-stage2-compare.py artifacts/stage2/before2 artifacts/stage2/after artifacts/stage2/compare",
     "stage1": "npm run stage1:data && npm run stage1:shots && npm run stage1:scale && npm run stage1:map",
-    "test": "npm run typecheck && npm run css:check && npm run test:geodata && npm run test:dem && npm run test:terrain && npm run test:encoding",
+    "test": "npm run typecheck && node tools/verify-bridge-walk.mjs && npm run css:check && npm run test:geodata && npm run test:dem && npm run test:terrain && npm run test:encoding",
     "css:inline": "node tools/inline-critical-css.mjs",
     "css:check": "node tools/inline-critical-css.mjs --check",
     "stage3:shots": "node tools/cdp-stage3-shots.mjs",
