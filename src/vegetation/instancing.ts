@@ -245,10 +245,17 @@ export class VegetationInstancer {
 
   /** Camera world position, pushed into the sway shader each frame. */
   private readonly cameraPos = new THREE.Vector3();
+  private camera?: THREE.Camera;
+  private readonly clip = new THREE.Matrix4();
+  private readonly lastClip = new THREE.Matrix4();
+  private readonly frustum = new THREE.Frustum();
+  private readonly bounds = new THREE.Sphere();
 
   /** Supply the live camera position so wind proximity fade follows the view. */
   setCameraPosition(camera: THREE.Camera): void {
+    this.camera = camera;
     camera.getWorldPosition(this.cameraPos);
+    this.clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
   }
 
   /** Per-frame update. Cheap: one uniform write per swaying species. */
@@ -295,6 +302,7 @@ export class VegetationInstancer {
     tints: THREE.Color[];
     phases: number[];
     indices: Uint32Array;
+    batch?: { members: Uint32Array; hidden: Uint32Array; total: number; visible: number };
   }[] = [];
 
   trackTier(mesh: THREE.InstancedMesh, tier: TierOptions, slot: {
@@ -304,26 +312,39 @@ export class VegetationInstancer {
   }): void {
     if (tier.fadeFar === Infinity && tier.fadeNear === 0) return;
     const indices = new Uint32Array(slot.matrices.length).fill(0xffffffff);
-    this.tiers.push({ mesh, tier, matrices: slot.matrices, tints: slot.tints, phases: slot.phases, indices });
+    // Keep distant forests on the original distance-only path. For detailed
+    // meshes, pack the main-camera subset first, retaining every other
+    // instance for shadow and reflection cameras in the same GPU buffer.
+    const batch = tier.fadeFar <= 500 ? {
+      members: new Uint32Array(indices.length), hidden: new Uint32Array(indices.length),
+      total: mesh.count, visible: mesh.count,
+    } : undefined;
+    if (batch) {
+      if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+      mesh.onBeforeRender = (_renderer, _scene, camera) => {
+        mesh.count = camera === this.camera ? batch.visible : batch.total;
+      };
+      mesh.onAfterRender = () => { mesh.count = batch.total; };
+    }
+    this.tiers.push({ mesh, tier, matrices: slot.matrices, tints: slot.tints, phases: slot.phases, indices, batch });
   }
 
   /** Compact each distance band in source order. Keep tint and wind phase
    * attached to the same tree, and skip uploads when membership is stable. */
   updateLod(): void {
-    if (this.cameraPos.distanceToSquared(this.lastLodPosition) < 4) return;
-    this.lastLodPosition.copy(this.cameraPos);
-    for (const { mesh, tier, matrices, tints, phases, indices } of this.tiers) {
+    const moved = this.cameraPos.distanceToSquared(this.lastLodPosition) >= 4;
+    if (!moved && this.clip.equals(this.lastClip)) return;
+    if (moved) this.lastLodPosition.copy(this.cameraPos);
+    this.lastClip.copy(this.clip);
+    this.frustum.setFromProjectionMatrix(this.clip);
+    for (const { mesh, tier, matrices, tints, phases, indices, batch } of this.tiers) {
+      if (!batch && !moved) continue;
       const nearSq = tier.fadeNear ** 2;
       const farSq = tier.fadeFar ** 2;
       const phase = mesh.geometry.getAttribute("instancePhase");
       let count = 0;
       let changed = false;
-      for (let i = 0; i < matrices.length; i++) {
-        const e = matrices[i].elements;
-        const d2 = (e[12] - this.cameraPos.x) ** 2
-                 + (e[13] - this.cameraPos.y) ** 2
-                 + (e[14] - this.cameraPos.z) ** 2;
-        if (d2 < nearSq || d2 >= farSq) continue;
+      const append = (i: number) => {
         if (indices[count] !== i) {
           indices[count] = i;
           mesh.setMatrixAt(count, matrices[i]);
@@ -332,6 +353,32 @@ export class VegetationInstancer {
           changed = true;
         }
         count++;
+      };
+      if (moved) {
+        if (batch) batch.total = 0;
+        for (let i = 0; i < matrices.length; i++) {
+          const e = matrices[i].elements;
+          const d2 = (e[12] - this.cameraPos.x) ** 2
+                   + (e[13] - this.cameraPos.y) ** 2
+                   + (e[14] - this.cameraPos.z) ** 2;
+          if (d2 < nearSq || d2 >= farSq) continue;
+          if (batch) batch.members[batch.total++] = i;
+          else append(i);
+        }
+      }
+      if (batch) {
+        let hidden = 0;
+        for (let j = 0; j < batch.total; j++) {
+          const i = batch.members[j];
+          // Pad in local space before scaling for wind displacement.
+          this.bounds.copy(mesh.geometry.boundingSphere!);
+          this.bounds.radius += 0.5;
+          this.bounds.applyMatrix4(matrices[i]);
+          if (!this.camera || this.frustum.intersectsSphere(this.bounds)) append(i);
+          else batch.hidden[hidden++] = i;
+        }
+        batch.visible = count;
+        for (let j = 0; j < hidden; j++) append(batch.hidden[j]);
       }
       mesh.count = count;
       mesh.visible = count > 0;

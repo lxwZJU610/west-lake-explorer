@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import { createServer } from "vite";
+import * as THREE from "three";
+
+const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null } });
+try {
+  const { VegetationInstancer } = await server.ssrLoadModule("/src/vegetation/instancing.ts");
+  const group = new THREE.Group();
+  const inst = new VegetationInstancer(group);
+  const camera = new THREE.PerspectiveCamera(90, 1, 0.1, 200);
+  const mirror = camera.clone();
+  const geometry = inst.own(new THREE.SphereGeometry(1));
+  const material = inst.ownMaterial(new THREE.MeshBasicMaterial());
+  const positions = [[0, 0, 20], [0, 0, -20], [21, 0, -20], [0, 0, -120]];
+  const slot = {
+    matrices: positions.map(p => new THREE.Matrix4().makeTranslation(...p)),
+    phases: [1, 2, 3, 4],
+    tints: positions.map((_, i) => new THREE.Color(i + 1, 0, 0)),
+  };
+  const tier = { fadeNear: 0, fadeFar: 110, castShadow: true, receiveShadow: true };
+  const mesh = inst.createMesh("trees", geometry, material, slot.matrices, tier, slot);
+  inst.trackTier(mesh, tier, slot);
+  function check(visible, all) {
+    inst.setCameraPosition(camera);
+    inst.updateLod();
+    assert.equal(mesh.count, all.length);
+    assert.equal(mesh.castShadow, true);
+    for (const view of [mirror, camera, mirror]) {
+      mesh.onBeforeRender(null, null, view);
+      const ids = [];
+      for (let i = 0; i < mesh.count; i++) {
+        const id = mesh.geometry.getAttribute("instancePhase").getX(i);
+        ids.push(id);
+        assert.equal(mesh.instanceColor.getX(i), id);
+        const matrix = new THREE.Matrix4();
+        mesh.getMatrixAt(i, matrix);
+        assert.deepEqual(matrix.elements, slot.matrices[id - 1].elements);
+      }
+      if (view === camera) assert.deepEqual(ids, visible);
+      else assert.deepEqual(ids.sort(), all);
+      mesh.onAfterRender();
+      assert.equal(mesh.count, all.length);
+    }
+  }
+  // The crown touching the right edge must survive even though its centre is outside.
+  check([2, 3], [1, 2, 3]);
+  const version = mesh.instanceMatrix.version;
+  check([2, 3], [1, 2, 3]);
+  assert.equal(mesh.instanceMatrix.version, version);
+  camera.lookAt(0, 0, 20);
+  check([1], [1, 2, 3]);
+  camera.lookAt(0, 20, 0);
+  check([], [1, 2, 3]);
+  camera.position.z = -100;
+  camera.lookAt(0, 0, -120);
+  check([4], [2, 3, 4]);
+  inst.dispose();
+  console.log("Vegetation camera, edge, LOD, instance attributes and full pass counts OK");
+} finally {
+  await server.close();
+}
