@@ -49,6 +49,7 @@ import {
 import { UIController } from "./ui/UIController";
 import { PoiLabels } from "./ui/labels";
 import { PoiPicker, makePoiProxy } from "./interaction/PoiPicker";
+import { makeLabelRayTest } from "./interaction/LabelRay";
 import {
   exportObjectToGLB,
   exportManyToGLB,
@@ -2102,6 +2103,7 @@ function buildLabelOcclusion(
   const ownsId = (name: string, id: string): boolean =>
     name === id || name.startsWith(id + "-") || name.includes(`-${id}-`) || name.endsWith(`-${id}`);
   void world;
+  const blocked = makeLabelRayTest(occluders, ownsId);
   const near = camera.position;
   return (id: string, target: THREE.Vector3): boolean => {
     // Test against THREE points around the anchor, not just the anchor itself.
@@ -2126,10 +2128,7 @@ function buildLabelOcclusion(
       raycaster.set(near, dir);
       raycaster.far = len - 2;
       // Ignore hits on the landmark's own geometry.
-      const hits = raycaster
-        .intersectObjects(occluders, false)
-        .filter((h) => !ownsId(h.object.name || "", id));
-      if (hits.length === 0) return true;
+      if (!blocked(raycaster, id)) return true;
     }
     return false;
   };
