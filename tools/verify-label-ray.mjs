@@ -16,6 +16,8 @@ try {
   const objects = [trees, house];
   const owns = (name, id) => name === id;
   const blocked = makeLabelRayTest(objects, owns);
+  const cachedBox = geo.boundingBox;
+  assert.ok(cachedBox, "Static occluder bounds should be cached");
   const ray = new THREE.Raycaster();
   let positives = 0, total = 0;
   for (let step = 0; step < 6; step++) {
@@ -34,7 +36,9 @@ try {
       ray.far = i % 3 ? 40 : 4;
       ray.layers.set(step === 5 ? 1 : 0);
       for (const id of ["house", "trees", "other"]) {
+        geo.boundingBox = null;
         const expected = ray.intersectObjects(objects, false).some(h => !owns(h.object.name, id));
+        geo.boundingBox = cachedBox;
         assert.equal(blocked(ray, id), expected);
         positives += Number(expected);
         total++;

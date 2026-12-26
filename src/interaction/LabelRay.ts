@@ -8,6 +8,13 @@ export function makeLabelRayTest(objects: THREE.Object3D[], owns: (name: string,
   const hits: THREE.Intersection[] = [];
   const tests = objects.map(object => {
     if (!(object instanceof THREE.InstancedMesh) || object.raycast !== THREE.InstancedMesh.prototype.raycast) {
+      // Three checks a cached local box before testing individual triangles.
+      // A sphere alone admits many rays over low, wide city blocks.
+      if (object instanceof THREE.Mesh && !(object instanceof THREE.InstancedMesh)
+          && !(object instanceof THREE.SkinnedMesh) && !object.morphTargetInfluences
+          && object.raycast === THREE.Mesh.prototype.raycast && !object.geometry.boundingBox) {
+        object.geometry.computeBoundingBox();
+      }
       return (ray: THREE.Raycaster) => {
         hits.length = 0;
         ray.intersectObject(object, false, hits);
