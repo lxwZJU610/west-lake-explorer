@@ -324,10 +324,9 @@ export class VegetationInstancer {
   }): void {
     if (tier.fadeFar === Infinity && tier.fadeNear === 0) return;
     const indices = new Uint32Array(slot.matrices.length).fill(0xffffffff);
-    // Keep distant forests on the original distance-only path. For detailed
-    // meshes, pack the main-camera subset first, retaining every other
-    // instance for shadow and reflection cameras in the same GPU buffer.
-    const batch = tier.fadeFar <= 500 ? {
+    // Pack the main-camera subset first for every finite distance band.
+    // Shadow and mirror passes still draw the entire band.
+    const batch = Number.isFinite(tier.fadeFar) ? {
       members: new Uint32Array(indices.length), hidden: new Uint32Array(indices.length),
       total: mesh.count, visible: mesh.count,
     } : undefined;

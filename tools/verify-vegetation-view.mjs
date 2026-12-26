@@ -75,6 +75,31 @@ try {
   camera.lookAt(0, 0, 0);
   check([4], [4]);
   checkUploads(1);
+  // Distant trees in front, behind and just touching the frustum. The sky
+  // and shadow cameras must still see the whole active distance band.
+  const distant = {
+    matrices: [[0,0,700], [0,0,-700], [701,0,-700], [0,0,-459]]
+      .map(p => new THREE.Matrix4().makeTranslation(...p)),
+    phases: slot.phases, tints: slot.tints,
+  };
+  const farTier = { ...tier, fadeNear: 460, fadeFar: 40000, castShadow: false };
+  const forest = inst.createMesh("distant", geometry, material, distant.matrices, farTier, distant);
+  inst.trackTier(forest, farTier, distant);
+  camera.position.set(0, 0, 0);
+  camera.far = 26000;
+  camera.updateProjectionMatrix();
+  for (const [z, ids] of [[-1, [2,3]], [1, [1]], [-1, [2,3]]]) {
+    camera.lookAt(0, 0, z);
+    inst.setCameraPosition(camera);
+    inst.updateLod();
+    const phase = forest.geometry.getAttribute("instancePhase");
+    forest.onBeforeRender(null, null, camera);
+    assert.deepEqual(Array.from(phase.array.slice(0, forest.count)), ids);
+    forest.onAfterRender();
+    forest.onBeforeRender(null, null, mirror);
+    assert.deepEqual(Array.from(phase.array.slice(0, forest.count)).sort(), [1,2,3]);
+    forest.onAfterRender();
+  }
   inst.dispose();
   console.log("Vegetation camera, edge, LOD, instance attributes and full pass counts OK");
 } finally {
