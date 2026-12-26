@@ -87,6 +87,33 @@ try {
   const old = fallback.groups.find(b => b.id === "yingboqiao");
   const procedural = createWalkableSurfaceAt(terrain, [old.placed], 11000);
   for (const along of [-6, -3, 0, 3, 6]) checkDeck(old, procedural, along, 0);
+  // Reproduce a real WASD descent, including the last step onto the path.
+  const { CameraRig } = await load("controls/CameraRig");
+  for (const b of [bridge, old]) {
+    const sample = createWalkableSurfaceAt(terrain, [b.placed], 11000);
+    for (const sign of [-1, 1]) {
+      const camera = new THREE.PerspectiveCamera();
+      const crest = world(b, 0, 0);
+      const end = world(b, sign * (b === bridge ? 8.55 : 6), 0);
+      camera.position.copy(crest);
+      camera.position.y = sample(crest.x, crest.z).height + eye.eyeHeight;
+      const target = end.clone();
+      target.y = camera.position.y;
+      camera.lookAt(target);
+      const rig = Object.assign(Object.create(CameraRig.prototype), {
+        camera, controls: { target }, sampler: { ...sampler, walkableSurfaceAt: sample },
+        wasdEnabled: true, heldKeys: new Set(["w"]), mode: "eye", walkSpeed: 1,
+      });
+      const distance = Math.hypot(end.x - crest.x, end.z - crest.z);
+      for (let i = 0; i < 60; i++) rig.applyWalk(distance * 1000 / 60);
+      const expected = b === bridge ? 2.4 : hit(b, end.x, end.z);
+      assert.ok(Math.abs(camera.position.y - expected - eye.eyeHeight) < 0.05, "WASD retained crest height");
+      camera.position.copy(crest);
+      camera.position.y = 15;
+      rig.applyWalk(200);
+      assert.equal(camera.position.y, 15, "free orbit must stay elevated");
+    }
+  }
   console.log("Passed model, fallback, edges, transitions, terrain, water, obstacles and misses");
   fallback.dispose();
   built.dispose();

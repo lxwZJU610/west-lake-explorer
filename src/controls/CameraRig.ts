@@ -250,7 +250,20 @@ export class CameraRig {
     if (move.lengthSq() < 1e-6) return;
     move.normalize().multiplyScalar((this.walkSpeed * deltaMs) / 1000);
 
-    this.camera.position.add(move);
+    // A minimum-height clamp can lift a walker uphill but cannot lower them
+    // again. Follow the deck only if this step began at standing height.
+    const pos = this.camera.position;
+    const from = this.sampler?.walkableSurfaceAt(pos.x, pos.z);
+    if (from?.kind === "bridge" && this.sampler) {
+      const eye = VIEW_MODES[this.mode].eyeHeight;
+      if (Math.abs(pos.y - from.height - eye) < 0.05) {
+        const to = this.sampler.walkableSurfaceAt(pos.x + move.x, pos.z + move.z);
+        if (to && to.kind !== "terrain" && to.height < from.height) {
+          pos.y = to.height + eye;
+        }
+      }
+    }
+    pos.add(move);
     this.controls.target.add(move);
     // The floor / roam clamp runs afterwards in enforceBounds.
   }
