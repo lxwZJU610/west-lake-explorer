@@ -49,6 +49,7 @@ import {
 import { UIController } from "./ui/UIController";
 import { PoiLabels } from "./ui/labels";
 import { PoiPicker, makePoiProxy } from "./interaction/PoiPicker";
+import { makeLabelRayTest } from "./interaction/LabelRay";
 import {
   exportObjectToGLB,
   exportManyToGLB,
@@ -57,6 +58,7 @@ import {
 } from "./export/gltfExport";
 import { POIS, CAMERA_PRESETS, HOME_VIEW, POI_BY_ID } from "./config/pois";
 import type { QualityTier } from "./core/types";
+import { bootQuality, smallTouch } from "./core/bootQuality";
 import { CAUSEWAYS } from "./data/causeways";
 import { LAKE_SHORELINE } from "./data/geodata.generated";
 
@@ -116,6 +118,7 @@ const TIERS: Record<QualityTier, Tier> = {
  *
  * Deliberately conservative, and overridable:
  *   ?quality=low|medium|high   force a tier
+ *   &remember=1               save a forced choice (quality=auto clears it)
  *   ?safe=1                    lowest possible cost (no shadows, no reflection,
  *                              pixel ratio 1, minimum vegetation) — the escape
  *                              hatch when a machine cannot open the scene
@@ -140,28 +143,11 @@ function gpuRendererString(): string {
 }
 
 function detectTier(): QualityTier {
-  const params = new URLSearchParams(window.location.search);
-  const forced = params.get("quality");
-  if (forced === "low" || forced === "medium" || forced === "high") return forced;
-  if (params.get("safe") === "1") return "low";
-
   const nav = navigator as Navigator & { deviceMemory?: number };
   const cores = nav.hardwareConcurrency ?? 4;
   const memory = nav.deviceMemory ?? 4;
   const coarse = window.matchMedia?.("(pointer: coarse)").matches ?? false;
-  // "Small screen" means a phone/tablet, not a short browser window.
-  //
-  // The test was `Math.min(innerWidth, innerHeight) < 700`, which fires on any DESKTOP
-  // window shorter than 700 px — including a maximised 1914x653 browser on a widescreen
-  // monitor. That silently forced those users onto the LOW tier regardless of their GPU:
-  // no shadows, no reflection, 150-segment terrain, 55% vegetation.
-  //
-  // A width test is the right signal: a desktop window is always wider than it is tall,
-  // while a phone in portrait is narrow, and a phone in landscape is short but also
-  // narrow. Requiring BOTH dimensions to be small avoids catching a wide, short window.
-  const small = window.innerWidth < 900 && window.innerHeight < 700;
-
-  if (coarse && small) return "low";
+  if (smallTouch(coarse, innerWidth, innerHeight)) return "low";
 
   // GPU class decides the ceiling.
   //
@@ -494,7 +480,7 @@ let exposureHandle: ReturnType<typeof createAdaptiveResolution> | null = null;
  */
 let reflectionEnabled = true;
 
-/** True when the page was opened with ?safe=1 or on a tier that must stay cheap. */
+/** True when the page was opened with ?safe=1. */
 let safeMode = false;
 
 let daylightMode: DaylightMode = "day";
@@ -512,7 +498,63 @@ const exportTargets = new Map<string, { id: string; label: string; object: THREE
 // Loading / error reporting
 // ---------------------------------------------------------------------------
 
+const pendingTiles: Array<() => void> = [];
+const startButton = document.querySelector<HTMLButtonElement>("#explore")!;
+const loadingScreen = document.getElementById("loading-screen")!;
+const detail = document.getElementById("loading-detail")!;
+const lock = new AbortController();
+const hud = document.getElementById("hud")!;
+hud.inert = true;
+let taskCount = 0;
+loadingScreen.dataset.phase = "loading";
+window.addEventListener("keydown", event => {
+  if (loadingScreen.dataset.phase === "ready" && event.key === "Tab") {
+    event.preventDefault();
+    startButton.focus();
+  }
+  if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+  if (!["Tab", "Enter", " "].includes(event.key)) event.stopImmediatePropagation();
+}, { capture: true, signal: lock.signal });
+
+window.addEventListener("focus", () => {
+  if (loadingScreen.dataset.phase === "ready" && !document.getElementById("boot-error"))
+    startButton.focus({ preventScroll: true });
+}, { signal: lock.signal });
+
+async function finishDistricts() {
+  const status = document.getElementById("district-status")!;
+  const total = Number(status.dataset.total);
+  const before = pendingTiles.length;
+  const invalidateLabels = () => {
+    // The ray tester captures the meshes present at first draw. Rebuild once
+    // after the batch, including partial success before a retry.
+    if (before === pendingTiles.length) return;
+    cachedOccluders = null;
+    cachedOcclusion = null;
+    occlusionAnswers = null;
+  };
+  while (pendingTiles.length) {
+    status.textContent = "远景街区 " + (total - pendingTiles.length) + " / " + total;
+    await yieldToBrowser();
+    if (!world) return;
+    try {
+      pendingTiles[0]();
+      pendingTiles.shift();
+    } catch {
+      invalidateLabels();
+      status.textContent = "远景加载失败，点击重试";
+      status.onclick = () => { status.onclick = null; void finishDistricts(); };
+      return;
+    }
+  }
+  invalidateLabels();
+  status.dataset.completed = String(total);
+  status.hidden = true;
+}
+
 function fatal(err: unknown): void {
+  loadingScreen.dataset.phase = "error";
+  startButton.hidden = true;
   const message = err instanceof Error ? err.message : String(err);
   // eslint-disable-next-line no-console
   console.error("[WestLakeExplorer]", err);
@@ -550,6 +592,7 @@ const bootstrapHud = {
     const clamped = Number.isFinite(fraction01) ? Math.min(1, Math.max(0, fraction01)) : 0;
     if (bar) {
       bar.classList.remove("is-indeterminate");
+      bar.setAttribute("aria-valuenow", String(Math.round(clamped * 100)));
       bar.style.width = `${(clamped * 100).toFixed(1)}%`;
     }
     if (text) {
@@ -561,9 +604,13 @@ const bootstrapHud = {
     const screen = document.getElementById("loading-screen");
     if (!screen) return;
     screen.classList.add("is-hidden");
-    // Match the CSS fade so the canvas is interactive immediately after.
+    // Release the overlay after the CSS fade.
     window.setTimeout(() => {
       screen.hidden = true;
+      // A second press during the fade can leave focus on the document.
+      if (screen.dataset.phase === "exploring" && document.activeElement === document.body) {
+        canvas?.focus({ preventScroll: true });
+      }
     }, 420);
   },
   fail(message: string): void {
@@ -572,6 +619,7 @@ const bootstrapHud = {
     const retry = document.getElementById("error-retry");
     bootstrapHud.hide();
     if (msg) msg.textContent = message;
+    if (retry) retry.hidden = false;
     if (retry && !retry.dataset.bound) {
       // Bind directly: the UIController may not exist if boot failed early.
       retry.dataset.bound = "1";
@@ -605,14 +653,16 @@ function yieldToBrowser(): Promise<void> {
 }
 
 async function buildWorld(manager: SceneManager, mats: MaterialLibrary): Promise<World> {
-  const steps: { label: string; detail: string; run: () => void | Promise<void> }[] = [];
+  const steps: { label: string; detail: string; run: (progress: (fraction: number) => void) => void | Promise<void> }[] = [];
   const state: Partial<World> = {};
   const cityData = safeMode ? undefined : loadCity().catch(error => {
     console.warn("Hangzhou data unavailable", error);
     return undefined;
   });
+  let assetError: unknown;
   const loading = safeMode ? undefined : loadDetails().catch(error => {
-    console.warn("Using procedural scenery", error);
+    assetError = error;
+    if (tierName !== "low") console.warn("Using procedural scenery", error);
     return undefined;
   });
   let details: Awaited<typeof loading>;
@@ -626,8 +676,17 @@ async function buildWorld(manager: SceneManager, mats: MaterialLibrary): Promise
       const terrain = await buildTerrain(mats, tier.terrainSize, tier.terrainSegments,
         loading?.then(assets => !!assets?.yingbo));
       const city = await cityData;
-      if (city) buildCity(terrain, city);
+      if (city) buildCity(terrain, city, pendingTiles);
       details = await loading;
+      if (!safeMode && tierName === "low" && !details) throw assetError ?? Error("缺少景观模型");
+      if (details && tierName === "low") {
+        for (const id of ["broadleaf0","broadleaf1","peach0","pine0","pine1","willow0","willow1"]) {
+          for (const part of ["Stem","Crown"]) {
+            if (!(details.grove.getObjectByName(id + part) instanceof THREE.Mesh))
+              throw Error("景观模型部件缺失：" + id + part);
+          }
+        }
+      }
       if (details) {
         detailTerrain(terrain.group, details, terrain.urbanAt);
         details.tower.traverse(o => {
@@ -682,14 +741,21 @@ async function buildWorld(manager: SceneManager, mats: MaterialLibrary): Promise
   steps.push({
     label: "种植植被",
     detail: "苏堤桃柳、孤山松林与沿岸水生植物",
-    run: async () => {
+    run: async (progress) => {
       // Give the label a moment to paint before the heavy build.
       await yieldToBrowser();
+      // Start static programs with the final lights while vegetation is still
+      // being placed. Keep water out until its reflection and IBL are bound.
+      if (!safeMode) {
+        manager.renderer.compile(state.terrain!.group, rig.camera, manager.scene);
+        manager.renderer.compile(state.buildings!.group, rig.camera, manager.scene);
+      }
       // `yieldEvery` makes the builder hand control back to the browser
       // between slices, so the page never blocks long enough to be treated
       // as unresponsive (which was causing the browser to reload the tab).
       const vegetation = await buildVegetation(mats, state.terrain!, {
         grove: details?.grove,
+        onProgress: progress,
         spread: tier.vegetationSpread,
         yieldEvery: 1,
         // Safe mode (/ ?safe=1) cuts the hill forest hard: it is the single
@@ -701,9 +767,6 @@ async function buildWorld(manager: SceneManager, mats: MaterialLibrary): Promise
               attemptScale: 0.18,
             }
           : {}),
-        onProgress: (f) => {
-          bootstrapHud.progress(0.72 + f * 0.24, "种植植被");
-        },
       });
       state.vegetation = vegetation;
       manager.scene.add(vegetation.group);
@@ -723,48 +786,19 @@ async function buildWorld(manager: SceneManager, mats: MaterialLibrary): Promise
     },
   });
 
-  // NOTE: shader pre-compilation deliberately does NOT happen here — see the
-  // comment at the compile site in `start()`. At this point the reflection target
-  // and the water IBL are not bound yet, so compiling here would miss their
-  // programs and they would still compile on the first real frame.
-
+  taskCount = steps.length + 2; // scene steps, input/ground, first draw
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i];
-    const stepStart = i / steps.length;
-    const stepEnd = (i + 1) / steps.length;
+    const stepStart = i / taskCount;
+    const stepEnd = (i + 1) / taskCount;
+    detail.textContent = step.detail;
     bootstrapHud.progress(stepStart, step.label);
     // Let the label paint before the (synchronous) build begins.
     await nextFrame();
 
     const started = performance.now();
 
-    // ---------------------------------------------------------------------
-    // Keep the page responsive during a long synchronous step.
-    //
-    // The vegetation step alone can run for several seconds of straight CPU
-    // work. Browsers treat a main thread that produces no frames for too long
-    // as hung and may show the "page unresponsive" prompt (and some embedding
-    // shells will reload the page). A timer does not help, because the work
-    // never yields — so the step is driven from a small animation loop that
-    // advances the progress bar between slices.
-    // ---------------------------------------------------------------------
-    let tick = 0;
-    const pulse = () => {
-      tick++;
-      // Oscillate within this step's slice so the bar visibly moves.
-      const local = (Math.sin(tick * 0.7) + 1) / 2;
-      bootstrapHud.progress(
-        stepStart + (stepEnd - stepStart) * (0.15 + local * 0.7),
-        step.label
-      );
-    };
-    const pulseId = window.setInterval(pulse, 120);
-
-    try {
-      await step.run();
-    } finally {
-      window.clearInterval(pulseId);
-    }
+    await step.run(fraction => bootstrapHud.progress(stepStart + fraction / taskCount));
 
     const ms = Math.round(performance.now() - started);
     console.info(`[build] ${step.label} — ${ms} ms`);
@@ -772,7 +806,7 @@ async function buildWorld(manager: SceneManager, mats: MaterialLibrary): Promise
     bootstrapHud.progress(stepEnd, step.label);
   }
 
-  bootstrapHud.progress(1, "完成");
+  bootstrapHud.progress(steps.length / taskCount, "核对出生点与操作");
   await nextFrame();
 
   return state as World;
@@ -883,6 +917,10 @@ function toggleFullscreen(): void {
 // ---------------------------------------------------------------------------
 
 async function handleExport(ids: string[]): Promise<void> {
+  if (pendingTiles.length) {
+    ui.toast("请等待远景街区加载完成后再导出");
+    return;
+  }
   try {
     if (ids.length === 0) {
       ui.toast("正在导出完整场景，请稍候…");
@@ -1004,10 +1042,12 @@ async function boot(): Promise<void> {
     );
     return;
   }
-  tierName = detectTier();
+  const choice = bootQuality(location.search, detectTier, () => localStorage);
+  tierName = choice.name;
   tier = TIERS[tierName];
-  safeMode =
-    new URLSearchParams(window.location.search).get("safe") === "1" || tierName === "low";
+  safeMode = choice.safe;
+  canvas!.dataset.quality = tierName;
+  canvas!.dataset.safe = String(safeMode);
   if (safeMode) {
     tier = { ...tier, shadows: false, vegetationSpread: Math.min(tier.vegetationSpread, 0.5), maxPixelRatio: 1 };
   }
@@ -1040,7 +1080,7 @@ async function boot(): Promise<void> {
   // constructed after the world exists, so it can receive the final exportable
   // list in a single pass (constructing it twice would double-bind listeners).
   bootstrapHud.show("正在准备西湖三维场景", "初始化渲染器…");
-  bootstrapHud.progress(0.02, "初始化渲染器");
+  bootstrapHud.progress(0, "初始化渲染器");
 
   await nextFrame();
 
@@ -1071,8 +1111,12 @@ async function boot(): Promise<void> {
   {
     const builtWorld = world;
     const bridgePlacements = builtWorld.buildings.bridgePlacements;
+    const walkableSurfaceAt = createWalkableSurfaceAt(builtWorld.terrain, bridgePlacements, tier.terrainSize);
+    const home = walkableSurfaceAt(HOME_VIEW.position.x, HOME_VIEW.position.z);
+    if (!home || !Number.isFinite(home.height)) throw Error("出生区域地面未就绪");
+    loadingScreen.dataset.surface = home.kind;
     rig.setCollisionSampler({
-      walkableSurfaceAt: createWalkableSurfaceAt(builtWorld.terrain, bridgePlacements, tier.terrainSize),
+      walkableSurfaceAt,
       isWaterAt: (x, z) => builtWorld.terrain.isWaterAt(x, z),
       obstacleHeightAt: (x, z) => {
         let best = 0;
@@ -1202,6 +1246,7 @@ async function boot(): Promise<void> {
       rig.setMode(m);
     },
   });
+  envPanel.element.inert = true;
   document.body.append(envPanel.element);
   // Push the initial state immediately so the panel does not show default widgets for one
   // frame while the scene is already at 09:00.
@@ -1210,7 +1255,9 @@ async function boot(): Promise<void> {
   // --- Interaction -------------------------------------------------------
   wirePointerEvents();
   wireResize();
-  applyInitialView();
+  rig.controls.enabled = false;
+  detail.textContent = "地面与操作已就绪，等待画面";
+  bootstrapHud.progress((taskCount - 1) / taskCount, "绘制首帧");
 
   // --- Performance watchdog ----------------------------------------------
   // Progressively sheds load if the machine cannot keep up, instead of letting
@@ -1360,7 +1407,7 @@ async function boot(): Promise<void> {
   }
 
   // --- Render loop -------------------------------------------------------
-  scene.start((elapsed, deltaMs) => {
+  const runScene = () => scene.start((elapsed, deltaMs) => {
     const t = elapsed;
 
     // --- environment (time of day + weather) --------------------------------
@@ -1508,10 +1555,10 @@ async function boot(): Promise<void> {
     // geometry — is the lever that actually matters on a software renderer.
     adaptRes.update(deltaMs);
   });
-  // Reveal the scene, then hide the loading overlay once a frame has painted.
+  runScene();
   //
   // TIMED: the gap between "world built" and "first frame presented" is not free.
-  // The first draw compiles every shader program and uploads every texture and
+  // The first draw compiles remaining shader programs and uploads textures and
   // buffer, which on the software renderer is seconds. Without this measurement the
   // breakdown looked impossible — the build steps summed to ~10 s while the page
   // took ~16 s to become interactive, and the missing 6 s had no owner.
@@ -1520,8 +1567,37 @@ async function boot(): Promise<void> {
   const firstFrameMs = Math.round(performance.now() - firstFrameStart);
   console.info(`[build] 首帧渲染（着色器编译 + 纹理上传） — ${firstFrameMs} ms`);
   buildPhaseTimings.firstFrame = firstFrameMs;
+  if (!scene.renderer.info.render.calls || scene.renderer.getContext().isContextLost())
+    throw Error("未能绘制场景");
+  // No animation behind the opaque admission screen. Keep the rendered scene intact.
+  scene.stop();
   sceneReachedFirstFrame = true;
+  if (loadingScreen.dataset.phase === "error" || document.getElementById("boot-error")) return;
+  bootstrapHud.progress(1, "西湖漫游");
+  loadingScreen.dataset.phase = "ready";
+  detail.textContent = "苏堤 · 已就绪";
+  startButton.hidden = false;
+  startButton.focus();
+  await new Promise<void>(resolve => startButton.addEventListener("click", () => resolve(), { once: true }));
+  if (document.getElementById("boot-error") || loadingScreen.dataset.phase !== "ready") return;
+  loadingScreen.dataset.phase = "exploring";
+  startButton.disabled = true;
+  lock.abort();
+  hud.inert = false;
+  envPanel.element.inert = false;
+  canvas!.tabIndex = 0;
+  canvas!.focus({preventScroll:true});
+  rig.controls.enabled = true;
+  applyInitialView();
+  // Keep the fading overlay hit-testable until hidden so a double tap cannot pick a POI.
+  loadingScreen.style.pointerEvents = "auto";
+  loadingScreen.style.visibility = "visible";
+  loadingScreen.setAttribute("aria-hidden", "true");
   bootstrapHud.hide();
+  runScene();
+  document.getElementById("district-status")!.dataset.total = String(pendingTiles.length);
+  if (pendingTiles.length) document.getElementById("district-status")!.hidden = false;
+  void finishDistricts();
   ui.toast("欢迎来到西湖漫游，点击景点或使用左侧列表开始探索", 3600);
 }
 
@@ -1752,7 +1828,7 @@ window.addEventListener("pagehide", (event) => {
 
 // Kick off, with a timeout that reports instead of hanging.
 window.setTimeout(() => {
-  if (!sceneReachedFirstFrame) {
+  if (!sceneReachedFirstFrame && loadingScreen.dataset.phase !== "error" && !document.getElementById("boot-error")) {
     showBootError(
       "场景加载超时",
       `超过 ${Math.round(BOOT_TIMEOUT_MS / 1000)} 秒仍未渲染出第一帧。` +
@@ -2102,6 +2178,7 @@ function buildLabelOcclusion(
   const ownsId = (name: string, id: string): boolean =>
     name === id || name.startsWith(id + "-") || name.includes(`-${id}-`) || name.endsWith(`-${id}`);
   void world;
+  const blocked = makeLabelRayTest(occluders, ownsId);
   const near = camera.position;
   return (id: string, target: THREE.Vector3): boolean => {
     // Test against THREE points around the anchor, not just the anchor itself.
@@ -2126,10 +2203,7 @@ function buildLabelOcclusion(
       raycaster.set(near, dir);
       raycaster.far = len - 2;
       // Ignore hits on the landmark's own geometry.
-      const hits = raycaster
-        .intersectObjects(occluders, false)
-        .filter((h) => !ownsId(h.object.name || "", id));
-      if (hits.length === 0) return true;
+      if (!blocked(raycaster, id)) return true;
     }
     return false;
   };

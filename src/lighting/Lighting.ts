@@ -180,6 +180,7 @@ function lerpHex(a: number, b: number, t: number): number {
 
 function buildSkyDome(): {
   mesh: THREE.Mesh;
+  setBackgroundPass: (enabled: boolean) => void;
   setColors: (zenith: number, horizon: number) => void;
   setSun: (dir: THREE.Vector3, colour: number, intensity: number) => void;
   /** 0 = day, 1 = deep night; drives the star field and moon disc. */
@@ -194,6 +195,7 @@ function buildSkyDome(): {
     depthWrite: false,
     fog: false,
     uniforms: {
+      uAtFar: { value: false },
       uZenith: { value: new THREE.Color(0x3f7fc4) },
       uHorizon: { value: new THREE.Color(0xcfe0ea) },
       // The sun is a real element of the sky, not just a light with no visual.
@@ -215,11 +217,13 @@ function buildSkyDome(): {
       uCloudTime: { value: 0 },
     },
     vertexShader: /* glsl */ `
+      uniform bool uAtFar;
       varying vec3 vWorldPosition;
       void main() {
         vec4 worldPosition = modelMatrix * vec4(position, 1.0);
         vWorldPosition = worldPosition.xyz;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        if (uAtFar) gl_Position.z = gl_Position.w;
       }
     `,
     fragmentShader: /* glsl */ `
@@ -406,6 +410,12 @@ function buildSkyDome(): {
   mesh.renderOrder = -1000;
   return {
     mesh,
+    setBackgroundPass(enabled) {
+      // Keep the dome behind even the hills beyond its physical radius.
+      // LessEqual with no depth writes leaves transparent draws unchanged.
+      mesh.renderOrder = enabled ? 1000 : -1000;
+      mat.uniforms.uAtFar.value = enabled;
+    },
     setColors: (zenith: number, horizon: number) => {
       (mat.uniforms.uZenith.value as THREE.Color).setHex(zenith);
       (mat.uniforms.uHorizon.value as THREE.Color).setHex(horizon);
@@ -436,6 +446,14 @@ export function buildLighting(scene: THREE.Scene, renderer: THREE.WebGLRenderer)
 
   const sky = buildSkyDome();
   scene.add(sky.mesh);
+  // Set order before Three builds the opaque list. Offscreen passes retain
+  // the original order and clip coordinates (including oblique reflections).
+  const previous = scene.onBeforeRender;
+  const prepareSky: typeof previous = function (this: THREE.Scene, ...args) {
+    previous.apply(this, args);
+    sky.setBackgroundPass(args[0].getRenderTarget() === null);
+  };
+  scene.onBeforeRender = prepareSky;
 
   // --- Environment map ---------------------------------------------------
   // Generated once here and swapped on every atmosphere change. Without it the
@@ -684,6 +702,7 @@ export function buildLighting(scene: THREE.Scene, renderer: THREE.WebGLRenderer)
       sky.setColors(p.skyZenith, p.skyHorizon);
     },
     dispose: () => {
+      if (scene.onBeforeRender === prepareSky) scene.onBeforeRender = previous;
       sky.dispose();
       env?.dispose();
       sun.shadow.map?.dispose();

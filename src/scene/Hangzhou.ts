@@ -210,7 +210,7 @@ function landmark(id: number, center: P, base: number, height: number, glass: Ba
   return height;
 }
 
-export function buildCity(terrain: TerrainResult, data: CityData) {
+export function buildCity(terrain: TerrainResult, data: CityData, deferred?: Array<() => void>) {
   const city = new THREE.Group();
   city.name = "hangzhou-city";
   const land = landUse();
@@ -452,8 +452,16 @@ export function buildCity(terrain: TerrainResult, data: CityData) {
       outgoingLight += diffuseColor.rgb * (0.14 + sky * (0.68 + 0.16 * bands));
       #include <opaque_fragment>`);
   };
-  for (const tile of tiles.values()) {
-    tile.forEach((batch, i) => batch.flush(city, ["city-masonry","city-glass","city-streets-roofs","city-balconies","city-shops","city-ribbon"][i], materials[i]));
+  for (const [key, tile] of tiles) {
+    const [x,z] = key.split(",").map(Number);
+    const flush = () => {
+      const stage = new THREE.Group();
+      tile.forEach((batch, i) => batch.flush(stage, ["city-masonry","city-glass","city-streets-roofs","city-balconies","city-shops","city-ribbon"][i], materials[i]));
+      for (const mesh of [...stage.children]) city.add(mesh);
+    };
+    // Only stagger distant blocks behind the initial north-east view.
+    if (deferred && x <= -2 && z >= 0) deferred.push(flush);
+    else flush();
   }
   terrain.avenueTrees = avenues.filter(p => !land.occupied(p.x, p.y)).map(p => [p.x, p.y]);
   // Fade lawn into muted paving near dense blocks. Retain the original

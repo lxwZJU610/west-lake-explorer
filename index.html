@@ -2,6 +2,49 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
+    <script>
+      addEventListener("DOMContentLoaded", () => {
+        const notice = document.createElement("div");
+        notice.setAttribute("role", "status");
+        notice.style.cssText = "position:fixed;inset:auto 0 0;z-index:150;background:#241f1c;color:#fff;text-align:center;font-size:13px;pointer-events:none";
+        document.body.append(notice);
+        let waiting = false;
+        const refresh = () => {
+          notice.textContent = [
+            navigator.onLine ? "" : "当前离线，部分资源可能不可用。",
+            waiting ? "新版已缓存，关闭所有漫游标签页后重新打开。" : ""
+          ].join("");
+        };
+        addEventListener("online", refresh);
+        addEventListener("offline", refresh);
+        refresh();
+        if ("serviceWorker" in navigator && new URLSearchParams(location.search).get("sw") !== "0") {
+          navigator.serviceWorker.ready.then(reg => {
+            const check = () => { waiting = !!reg.waiting; refresh(); };
+            const watch = () => reg.installing?.addEventListener("statechange", check);
+            reg.addEventListener("updatefound", watch);
+            watch();
+            check();
+          });
+        }
+      });
+      window.addEventListener("error", function (event) {
+        if (!(event.target instanceof HTMLScriptElement) || event.target.type !== "module") return;
+        function showFailure() {
+          document.getElementById("loading-screen").hidden = true;
+          document.getElementById("error-screen").hidden = false;
+          document.getElementById("error-message").textContent =
+            "启动文件加载失败，可能已离线或缓存不完整。请检查网络后重试。";
+          const retry = document.getElementById("error-retry");
+          retry.hidden = false;
+          retry.onclick = () => location.reload();
+          retry.focus({ preventScroll: true });
+        }
+        if (document.readyState === "loading")
+          document.addEventListener("DOMContentLoaded", showFailure, { once: true });
+        else showFailure();
+      }, true);
+    </script>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#12100e" />
@@ -1706,13 +1749,13 @@ a {
       <!-- =================================================================
            Loading overlay
            ================================================================= -->
-      <div id="loading-screen" class="overlay overlay-loading" role="status" aria-live="polite">
+      <div id="loading-screen" class="overlay overlay-loading" role="dialog" aria-modal="true" aria-labelledby="loading-text">
         <div class="loading-inner">
           <div class="seal" aria-hidden="true">西</div>
-          <h2 id="loading-text" class="loading-text">正在营造西湖…</h2>
+          <h2 id="loading-text" class="loading-text" aria-live="polite">正在营造西湖…</h2>
           <div class="loading-track">
             <div
-              id="loading-bar"
+              id="loading-bar" aria-label="加载进度"
               class="loading-bar"
               role="progressbar"
               aria-valuemin="0"
@@ -1720,6 +1763,7 @@ a {
               aria-valuenow="0"
             ></div>
           </div>
+          <button id="explore" style="min-height:44px;min-width:132px;font-size:16px" class="btn btn-primary" type="button" hidden>开始探索</button>
           <p id="loading-detail" class="loading-detail">准备地形与水面</p>
         </div>
       </div>
@@ -1727,6 +1771,7 @@ a {
       <!-- =================================================================
            Error overlay
            ================================================================= -->
+      <button id="district-status" type="button" class="btn" style="position:fixed;bottom:12px;right:12px;z-index:20" hidden></button>
       <div id="error-screen" class="overlay overlay-error" role="alertdialog" aria-labelledby="error-heading" hidden>
         <div class="error-inner">
           <h2 id="error-heading" class="error-title">场景加载失败</h2>
