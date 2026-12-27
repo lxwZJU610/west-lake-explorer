@@ -20,6 +20,7 @@
  * lake at 孤山), and the analytic field knows nothing about it.
  */
 import * as THREE from "three";
+import { bankY, islandWater } from "../terrain/Xiaoyingzhou";
 import { POIS } from "../config/pois";
 import { LAKE_SHORELINE, LINEAR_FEATURES } from "../data/geodata.generated";
 import { distToPolylines } from "../core/geo";
@@ -458,6 +459,8 @@ export function buildGroundSampler(terrain: TerrainResult, triangular = false): 
   });
 
   const islandHeightAt = (x: number, z: number): number => {
+    const pool = islandWater(x,z);
+    if (pool !== undefined) return pool ? NaN : bankY;
     for (const g of islands) {
       const h = sampleGrid(g, x, z, 0.25);
       // Island rims are deliberately tucked below the waterline; treat that as

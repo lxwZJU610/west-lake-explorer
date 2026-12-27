@@ -1407,11 +1407,15 @@ export async function buildVegetation(
       const bounds = ringBounds(island.ring);
       // Density per square metre differs hugely: 孤山 is parkland, the islets are
       // ornamental islands with a few trees and a lot of open grass.
-      const attempts = ornamental ? 1400 : 5200;
+      // Replant on the narrow banks around the lagoon, keeping the shrine axis clear.
+      const xiao = island.name === "小瀛洲";
+      const attempts = xiao ? 3600 : ornamental ? 1400 : 5200;
       for (let i = 0; i < attempts; i++) {
         const x = bounds.minX + rngIsland() * (bounds.maxX - bounds.minX);
         const z = bounds.minZ + rngIsland() * (bounds.maxZ - bounds.minZ);
         if (!insideRing(x, z, island.ring)) continue;
+        if (xiao && z < 434 && z > 372 && Math.abs(x - 263 + (z - 397)*.405) < 11) continue;
+        if (xiao && x > 256 && x < 273 && z > 462 && z < 476) continue;
         // Keep a clear margin at the edge: a tree standing on the rim reads as
         // floating above the water.
         if (ringEdgeDistance(x, z, island.ring) < 5) continue;
