@@ -744,6 +744,12 @@ async function buildWorld(manager: SceneManager, mats: MaterialLibrary): Promise
     run: async (progress) => {
       // Give the label a moment to paint before the heavy build.
       await yieldToBrowser();
+      // Start static programs with the final lights while vegetation is still
+      // being placed. Keep water out until its reflection and IBL are bound.
+      if (!safeMode) {
+        manager.renderer.compile(state.terrain!.group, rig.camera, manager.scene);
+        manager.renderer.compile(state.buildings!.group, rig.camera, manager.scene);
+      }
       // `yieldEvery` makes the builder hand control back to the browser
       // between slices, so the page never blocks long enough to be treated
       // as unresponsive (which was causing the browser to reload the tab).
@@ -779,11 +785,6 @@ async function buildWorld(manager: SceneManager, mats: MaterialLibrary): Promise
       manager.scene.add(state.debug.group);
     },
   });
-
-  // NOTE: shader pre-compilation deliberately does NOT happen here — see the
-  // comment at the compile site in `start()`. At this point the reflection target
-  // and the water IBL are not bound yet, so compiling here would miss their
-  // programs and they would still compile on the first real frame.
 
   taskCount = steps.length + 2; // scene steps, input/ground, first draw
   for (let i = 0; i < steps.length; i++) {
@@ -1557,7 +1558,7 @@ async function boot(): Promise<void> {
   runScene();
   //
   // TIMED: the gap between "world built" and "first frame presented" is not free.
-  // The first draw compiles every shader program and uploads every texture and
+  // The first draw compiles remaining shader programs and uploads textures and
   // buffer, which on the software renderer is seconds. Without this measurement the
   // breakdown looked impossible — the build steps summed to ~10 s while the page
   // took ~16 s to become interactive, and the missing 6 s had no owner.
