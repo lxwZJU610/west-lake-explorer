@@ -259,7 +259,34 @@ function fillHills(terrain: THREE.Group, basin: THREE.BufferGeometry, surface: R
     map: leafSpray(), vertexColors: true, alphaTest: 0.32, side: THREE.DoubleSide,
   });
   crown.addEventListener("dispose", () => material.map?.dispose());
+  // Only the multisampled canvas can use a binary coverage mask. Keep the
+  // original discard for reflections and other offscreen targets.
+  let canvasMSAA: boolean | undefined;
+  material.onBeforeRender = (renderer, _scene, camera) => {
+    // Only the aerial view benefits consistently from the small leaf triangles.
+    const canvas = renderer.getRenderTarget() === null;
+    // Exercise the aerial pipeline on the first visible tile. Linking alone
+    // leaves driver work until first use. No extra geometry is submitted.
+    const firstTile = canvas && canvasMSAA === undefined;
+    if (firstTile) {
+      const gl = renderer.getContext();
+      canvasMSAA = gl.getParameter(gl.SAMPLES) > 1;
+    }
+    const binary = canvas && canvasMSAA === true && (firstTile || camera.position.y >= 400);
+    if (material.alphaToCoverage !== binary) {
+      material.alphaToCoverage = binary;
+      material.needsUpdate = true;
+    }
+  };
   material.onBeforeCompile = shader => {
+    // Match alphaTest exactly. Three's default smooth coverage would soften
+    // the leaves and change their silhouette at distance.
+    if (material.alphaToCoverage) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <alphatest_fragment>",
+        "diffuseColor.a = step(alphaTest, diffuseColor.a);"
+      );
+    }
     shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", `
       #include <normal_fragment_begin>
       vec3 up = mat3(viewMatrix) * vec3(0.0, 1.0, 0.0);
