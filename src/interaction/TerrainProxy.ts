@@ -31,13 +31,24 @@ export function createTerrainProxy(basin: THREE.Mesh): THREE.Mesh | null {
   proxy.name = "terrain-occlusion-proxy";
   const inverse = new THREE.Matrix4();
   const local = new THREE.Ray();
+  const segment = new THREE.Box3();
+  const endpoint = new THREE.Vector3();
   proxy.raycast = (caster, hits) => {
     proxy.matrixWorld.copy(basin.matrixWorld);
     local.copy(caster.ray).applyMatrix4(inverse.copy(proxy.matrixWorld).invert());
+    // A label ray stops short of its anchor. Reject boxes wholly beyond
+    // that finite segment before testing the infinite local ray.
+    const finite = Number.isFinite(caster.far);
+    if (finite) {
+      caster.ray.at(caster.far, endpoint).applyMatrix4(inverse);
+      segment.set(local.origin, local.origin).expandByPoint(endpoint).expandByScalar(1e-6);
+    }
     for (let i = 0; i < groups.length; i++) {
+      if (finite && !segment.intersectsBox(groups[i])) continue;
       if (!local.intersectsBox(groups[i])) continue;
       const end = Math.min((i + 1) * 32, leaves.length);
       for (let j = i * 32; j < end; j++) {
+        if (finite && !segment.intersectsBox(leaves[j])) continue;
         if (!local.intersectsBox(leaves[j])) continue;
         view.setDrawRange(j * stride, Math.min(stride, index.count - j * stride));
         THREE.Mesh.prototype.raycast.call(proxy, caster, hits);
