@@ -1,5 +1,6 @@
 // Stamp only build output. Never infer a production revision from a mutable branch.
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 
@@ -19,6 +20,12 @@ if (process.env.GITHUB_ACTIONS || sha) {
   const url = "https://github.com/lxwZJU610/west-lake-explorer/commit/" + sha;
   const link = `<a class="build-sha" id="build-sha" title="${sha}" href="${url}" target="_blank" rel="noopener">${sha.slice(0, 8)}</a>`;
   writeFileSync("dist/index.html", html.replace(marker, link));
-  writeFileSync("dist/sw.js", sw.replace("__RELEASE_SHA__", sha));
+  const assets = readdirSync("dist/assets").filter(name => /\.(js|css)$/.test(name));
+  const files = ["index.html", "favicon.svg", ...assets.map(name => "assets/" + name)];
+  const manifest = Object.fromEntries(files.map(file =>
+    [file, "sha256-" + createHash("sha256").update(readFileSync("dist/" + file)).digest("base64")]));
+  assert.ok(sw.includes("/* shell-manifest */ {}") && assets.length);
+  writeFileSync("dist/sw.js", sw.replace("__RELEASE_SHA__", sha)
+    .replace("/* shell-manifest */ {}", () => JSON.stringify(manifest)));
   console.log("Pages revision", sha);
 }
