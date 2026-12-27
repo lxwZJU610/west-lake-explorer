@@ -62,12 +62,16 @@ function shrine(deck:Batch,b:Batch,near:boolean){
   hall(frame(63.9,-144.65,axis),5.3,1.97,3.65,"gate");
   hall(frame(45.4,-104.24,axis),6.46,3.8,3.8,"water");
   const f=frame(60.06,-135.01,axis);
-  b.box(f,0,.98,12,3.14,.24,15,granite);
+  const approach=frame(58.25,-130.36,.465);
+  b.box(approach,0,.98,13,3.14,.24,26,granite);
   b.box(f,0,.98,-6.86,3.14,.24,3.2,granite);
-  if(near)deck.quad(f(-1.57,1.1,5),f(-1.57,1.1,20),f(1.57,1.1,20),f(1.57,1.1,5),granite);
+  if(near)deck.quad(approach(-1.57,1.11,0),approach(-1.57,1.11,26),approach(1.57,1.11,26),approach(1.57,1.11,0),granite);
   for(const s of [-1,1]){
-    b.box(f,s*1.44,-.24,18.6,.35,2.55,.35,0x787369);
-    b.box(f,s*1.44,1.34,17.3,.22,.52,4.8,granite);
+    for(const z of [18,21.5,25]){
+      b.box(approach,s*1.44,-.24,z,.35,2.55,.35,0x787369);
+      b.box(approach,s*1.44,1.56,z,.21,.95,.21,0x605d58);
+    }
+    for(const h of [1.49,1.91])b.rod(approach(s*1.44,h,18),approach(s*1.44,h,25),.055,timber);
   }
 }
 
@@ -95,7 +99,7 @@ function kai(deck:Batch,b:Batch,near:boolean){
   const f=frame(25.46,-96.68,.04),y=1.12;
   const corners:P[]=[f(-2.32,y,0),f(1.38,y,-2.13),f(1.38,y,2.13)];
   const [a,c,d]=corners;
-  b.slab(a,c,d,a,.38,granite);
+  b.slab(shift(a,-.015),shift(c,-.015),shift(d,-.015),shift(a,-.015),.38,granite);
   if(near)deck.quad(a,c,d,a,granite);
   for(const [i,p] of corners.entries()){
     const [x,,z]=mix(p,f(0,y,0),.16);
@@ -146,4 +150,30 @@ export function addXiaoNorth(group:THREE.Group,dispose:{dispose():void}[]){
   paving.position.set(origin[0],0,origin[1]);
   paving.castShadow=false;
   group.add(lod,paving);
+  // South-facing inscription. Typeset locally, not a scan of the calligraphy.
+  if(typeof document !== "undefined"){
+    const canvas=document.createElement("canvas");
+    canvas.width=512;
+    canvas.height=128;
+    const ctx=canvas.getContext("2d");
+    if(!ctx)return;
+    ctx.fillStyle="#231e18";
+    ctx.fillRect(0,0,512,128);
+    ctx.strokeStyle=ctx.fillStyle="#d8b376";
+    ctx.lineWidth=5;
+    ctx.strokeRect(7,7,498,114);
+    ctx.font="bold 90px KaiTi,STKaiti,serif";
+    ctx.textAlign="center";
+    for(const [i,c] of Array.from("湖毓高行").entries())ctx.fillText(c,90+i*110,94);
+    const label=new THREE.CanvasTexture(canvas);
+    label.colorSpace=THREE.SRGBColorSpace;
+    const panel=new THREE.PlaneGeometry(3.24,.81);
+    const finish=new THREE.MeshStandardMaterial({map:label,roughness:.82});
+    const plaque=new THREE.Mesh(panel,finish);
+    plaque.name="xiaoying-inscription";
+    plaque.rotation.y=-axis;
+    plaque.position.set(...frame(origin[0]+60.06,origin[1]-135.01,axis)(0,5.03,4.7));
+    group.add(plaque);
+    dispose.push(panel,finish,label);
+  }
 }

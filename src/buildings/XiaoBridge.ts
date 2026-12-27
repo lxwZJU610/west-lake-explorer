@@ -4,7 +4,7 @@ import { Batch, type P, frame, mix, shift } from "./XiaoMesh";
 // X east, Z south, local to 120.1405135 E / 30.2412168 N.
 // Extra stations define the raised stone span under Tingtingting.
 export const bends:P[]=[
-  [62.21,1.1,-61],[64.73,1.1,-67.62],[58.98,1.1,-70.24],[61.57,1.1,-76.14],
+  [61.52,1.1,-59.2],[64.73,1.1,-67.62],[58.98,1.1,-70.24],[61.57,1.1,-76.14],
   [58.29,1.72,-78.08],[54.86,1.72,-80.10],[51.58,1.1,-82.04],
   [52.63,1.1,-84.14],[47.69,1.1,-86.86],[46.76,1.1,-84.59],[42.84,1.1,-86.36],
   [44.27,1.1,-89.45],[41.31,1.1,-90.69],[38.34,1.1,-92.32],[37.11,1.1,-89.09],
@@ -45,7 +45,10 @@ export function foldingBridge(deck:Batch,b:Batch,near:boolean){
       for(const side of [-1,1]){
         // Leave openings at the T junction and the two pavilion bays.
         if(path===bends && (i===4 || ((i===11||i===12)&&side===1)))continue;
-        const p=l(.92*side),q=r(.92*side);
+        let p=l(.92*side),q=r(.92*side);
+        const returnBay=path===bends && side===-1;
+        if(returnBay && i===16)q=mix(p,q,.61);
+        if(returnBay && i===17)p=mix(p,q,.43);
         const post=(t:number)=>{
           const [x,y,z]=mix(p,q,t),f=frame(x,z,Math.atan2(c[2]-a[2],c[0]-a[0]));
           b.box(f,0,y+.45,0,.16,.99,.16,0x595854);
@@ -53,12 +56,13 @@ export function foldingBridge(deck:Batch,b:Batch,near:boolean){
           if(t===0||t===1)b.box(f,0,y-1.44,0,.29,2.5,.29,0x676361);
         };
         for(let j=0;j<n;j++)post(j/n);
-        if(i===path.length-2)post(1);
+        if(i===path.length-2 || (path===bends && (i===3 || (i===10 && side===1) ||
+            (returnBay && i===16))))post(1);
         for(const h of [.39,.8])b.rod(shift(p,h),shift(q,h),.055,0x784335,near?8:4);
       }
     }
   }
   span(bends,1.09);
   // The cross bridge runs from the water hall to the inner bend.
-  span([[40.85,1.11,-89.76],[45.84,1.11,-100.09]],1.05);
+  span([[41.68,1.11,-91.49],[45.36,1.11,-100.68]],1.05);
 }
