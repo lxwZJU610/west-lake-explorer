@@ -50,6 +50,7 @@ import { UIController } from "./ui/UIController";
 import { PoiLabels } from "./ui/labels";
 import { PoiPicker, makePoiProxy } from "./interaction/PoiPicker";
 import { makeLabelRayTest } from "./interaction/LabelRay";
+import { createTerrainProxy } from "./interaction/TerrainProxy";
 import {
   exportObjectToGLB,
   exportManyToGLB,
@@ -2053,75 +2054,14 @@ function meshTriangleCount(mesh: THREE.Mesh): number {
   return pos ? pos.count / 3 : 0;
 }
 
-/**
- * Coarse stand-in for the terrain, used ONLY by the label occlusion raycast.
- *
- * Reuses the basin geometry's positions but at a much coarser sampling: it keeps
- * every Nth vertex of the terrain grid and drops everything else. The silhouette is
- * accurate to roughly one grid cell (tens of metres), which is far finer than the
- * precision a "is this label behind that ridge" test needs.
- *
- * The proxy is never added to the scene, so it costs nothing to render.
- */
 let terrainProxy: THREE.Mesh | null = null;
 
 function buildTerrainOcclusionProxy(): THREE.Mesh | null {
   if (terrainProxy) return terrainProxy;
-  const basin = scene.scene.getObjectByName("basin") as THREE.Mesh | undefined;
-  if (!basin || !basin.geometry) return null;
-  const src = basin.geometry as THREE.BufferGeometry;
-  const pos = src.getAttribute("position");
-  const idx = src.getIndex();
-  if (!pos) return null;
-
-  // Keep every 6th vertex of the grid along each axis. The basin is a regular grid,
-  // so a modulo on the vertex index is enough — and it degrades gracefully if the
-  // grid order ever changes (worst case the proxy is blockier, never wrong).
-  const STRIDE = 6;
-  const kept: number[] = [];
-  const map = new Map<number, number>();
-  const tri: number[] = [];
-  const pushVert = (i: number): number => {
-    const hit = map.get(i);
-    if (hit !== undefined) return hit;
-    const n = kept.length / 3;
-    kept.push(pos.getX(i), pos.getY(i), pos.getZ(i));
-    map.set(i, n);
-    return n;
-  };
-  if (idx) {
-    for (let t = 0; t + 2 < idx.count; t += 3) {
-      const a = idx.getX(t);
-      const b = idx.getX(t + 1);
-      const c = idx.getX(t + 2);
-      // Keep a triangle when all three corners survive the stride filter.
-      if (a % STRIDE !== 0 || b % STRIDE !== 0 || c % STRIDE !== 0) continue;
-      tri.push(pushVert(a), pushVert(b), pushVert(c));
-    }
-  }
-  if (tri.length === 0) return null;
-
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(kept, 3));
-  g.setIndex(tri);
-  g.computeBoundingSphere();
-  const proxy = new THREE.Mesh(g, basin.material as THREE.Material);
-  proxy.name = "terrain-occlusion-proxy";
-  // IMPORTANT: `visible` must stay TRUE.
-  //
-  // three's raycaster bails out of any object whose `visible` flag is false
-  // (`if (object.visible === false) return;` in Object3D.raycast dispatch), so a
-  // hidden proxy would silently never occlude anything and every label would show
-  // through the hills.
-  //
-  // It is kept out of the scene graph instead, which is what actually prevents it
-  // from being drawn — an object that is not in the scene is never rendered.
-  proxy.visible = true;
-  proxy.matrixAutoUpdate = false;
-  proxy.updateMatrix();
-  proxy.updateMatrixWorld(true);
-  terrainProxy = proxy;
-  return proxy;
+  const basin = scene.scene.getObjectByName("basin");
+  if (!(basin instanceof THREE.Mesh)) return null;
+  terrainProxy = createTerrainProxy(basin);
+  return terrainProxy;
 }
 
 function collectOccluders(): THREE.Object3D[] {
