@@ -1034,6 +1034,12 @@ export async function buildTerrain(
       for (let i = 0; i < pos2.count; i++) {
         const x = pos2.getX(i);
         const z = pos2.getZ(i);
+        // The perforated bank supplies all land inside this rim. Snapping the
+        // coarse basin onto the lagoon edge creates green wedges across it.
+        if (islandWater(x,z) !== undefined) {
+          pos2.setY(i, Math.min(-1.2, pos2.getY(i)));
+          continue;
+        }
         if (!isWaterAt(x, z)) continue;
         waterFlag[i] = 1;
         const [sx, sz] = nearestShore(x, z);
