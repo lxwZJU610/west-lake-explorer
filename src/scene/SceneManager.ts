@@ -123,6 +123,9 @@ export class SceneManager {
       onFrame(elapsed, deltaMs);
 
       this.renderer.render(this.scene, this.camera!);
+      // Submit the complete frame together. On Iris Xe, leaving submission
+      // to the browser can bunch several frames after a reflection update.
+      this.renderer.getContext().flush();
 
       // --- stats ---
       //
