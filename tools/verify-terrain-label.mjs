@@ -8,8 +8,13 @@ import { createServer } from 'vite';
 // Face numbers in the fixture refer to the original shore-clipped index.
 const {tri, anchors, cases} = JSON.parse(readFileSync(new URL('./terrain-label.json',import.meta.url)));
 const geometry = new THREE.BufferGeometry();
-geometry.setAttribute('position',new THREE.Float32BufferAttribute(tri.flat(),3));
-geometry.setIndex(Array.from({length:tri.length*3},(_,i)=>i));
+// Pad with a distant triangle to put the real samples across both the
+// 32-face leaf and 1024-face group boundaries, including a partial leaf.
+geometry.setAttribute('position',new THREE.Float32BufferAttribute(
+  [...tri.flat(), 8000,0,8000, 8001,0,8000, 8000,0,8001],3));
+const end = tri.length*3;
+geometry.setIndex([...Array.from({length:1023},()=>[end,end+1,end+2]).flat(),
+  ...Array.from({length:end},(_,i)=>i)]);
 const basin = new THREE.Mesh(geometry,new THREE.MeshBasicMaterial());
 export function verify(createTerrainProxy) {
   const proxy = createTerrainProxy(basin);
@@ -33,6 +38,7 @@ export function verify(createTerrainProxy) {
       }
     }
   }
+  assert.deepEqual(geometry.drawRange,{start:0,count:Infinity});
   console.log(cases.length*3,'terrain probes matched, including ridge edge and far limits');
 }
 if(import.meta.main) {
