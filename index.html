@@ -1749,13 +1749,13 @@ a {
       <!-- =================================================================
            Loading overlay
            ================================================================= -->
-      <div id="loading-screen" class="overlay overlay-loading" role="status" aria-live="polite">
+      <div id="loading-screen" class="overlay overlay-loading" role="dialog" aria-modal="true" aria-labelledby="loading-text">
         <div class="loading-inner">
           <div class="seal" aria-hidden="true">西</div>
-          <h2 id="loading-text" class="loading-text">正在营造西湖…</h2>
+          <h2 id="loading-text" class="loading-text" aria-live="polite">正在营造西湖…</h2>
           <div class="loading-track">
             <div
-              id="loading-bar"
+              id="loading-bar" aria-label="加载进度"
               class="loading-bar"
               role="progressbar"
               aria-valuemin="0"
@@ -1763,6 +1763,7 @@ a {
               aria-valuenow="0"
             ></div>
           </div>
+          <button id="explore" style="min-height:44px;min-width:132px;font-size:16px" class="btn btn-primary" type="button" hidden>开始探索</button>
           <p id="loading-detail" class="loading-detail">准备地形与水面</p>
         </div>
       </div>
@@ -1770,6 +1771,7 @@ a {
       <!-- =================================================================
            Error overlay
            ================================================================= -->
+      <button id="district-status" type="button" class="btn" style="position:fixed;bottom:12px;right:12px;z-index:20" hidden></button>
       <div id="error-screen" class="overlay overlay-error" role="alertdialog" aria-labelledby="error-heading" hidden>
         <div class="error-inner">
           <h2 id="error-heading" class="error-title">场景加载失败</h2>

@@ -235,7 +235,12 @@ const STATS_PROBE = `
     if (await ev(cdp, "!!window.__WEST_LAKE__")) {
       const hidden = await ev(
         cdp,
-        `(()=>{const s=document.getElementById('loading-screen');return !s||s.hidden||s.classList.contains('is-hidden')||getComputedStyle(s).opacity==='0';})()`
+        `(()=>{
+          const s=document.getElementById('loading-screen');
+          if(s?.dataset.phase==='ready') document.getElementById('explore')?.click();
+          const districts=document.getElementById('district-status');
+          return (!s||s.hidden) && (!districts||districts.hidden);
+        })()`
       );
       if (hidden) {
         readyMs = Date.now() - t0;
