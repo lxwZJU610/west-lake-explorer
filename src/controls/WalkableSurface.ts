@@ -14,7 +14,8 @@ export function createWalkableSurfaceAt(
   const faces: { triangle: THREE.Triangle; bounds: THREE.Box3 }[] = [];
   terrain.group.updateWorldMatrix(true, true);
   for (const mesh of terrain.group.children) {
-    if (!(mesh instanceof THREE.Mesh) || !/^causeway-(sudi|baidi|gushanRoad)(-verge)?$/.test(mesh.name)) continue;
+    if (!(mesh instanceof THREE.Mesh) || (mesh.name !== "xiaoying-north-deck" &&
+        !/^causeway-(sudi|baidi|gushanRoad)(-verge)?$/.test(mesh.name))) continue;
     const { index, attributes } = mesh.geometry;
     const vertex = (i: number) => new THREE.Vector3()
       .fromBufferAttribute(attributes.position, index ? index.getX(i) : i).applyMatrix4(mesh.matrixWorld);

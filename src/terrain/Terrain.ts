@@ -18,6 +18,7 @@
  * All heights are metres above lake level (0).
  */
 import * as THREE from "three";
+import { addXiaoNorth } from "../buildings/XiaoyingNorth";
 import { bankY, islandBank, islandWater, rim } from "./Xiaoyingzhou";
 import { InstanceTiles } from "../scene/InstanceTiles";
 import { bounds, distToPolyline, isWater, toLocal } from "../core/geo";
@@ -434,7 +435,7 @@ export async function buildTerrain(
 ): Promise<TerrainResult> {
   const group = new THREE.Group();
   group.name = "terrain";
-  const disposables: (THREE.BufferGeometry | THREE.Material)[] = [];
+  const disposables: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[] = [];
 
   const outer = LAKE_SHORELINE.outer;
   const holes = LAKE_SHORELINE.holes;
@@ -1769,6 +1770,7 @@ export async function buildTerrain(
       top.castShadow = top.receiveShadow = true;
       group.add(top);
       disposables.push(bank);
+      addXiaoNorth(group,disposables);
       islands.push({ name, center: c, radius, ring });
       continue;
     }
