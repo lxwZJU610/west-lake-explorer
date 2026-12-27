@@ -58,6 +58,7 @@ import {
 } from "./export/gltfExport";
 import { POIS, CAMERA_PRESETS, HOME_VIEW, POI_BY_ID } from "./config/pois";
 import type { QualityTier } from "./core/types";
+import { bootQuality, smallTouch } from "./core/bootQuality";
 import { CAUSEWAYS } from "./data/causeways";
 import { LAKE_SHORELINE } from "./data/geodata.generated";
 
@@ -117,6 +118,7 @@ const TIERS: Record<QualityTier, Tier> = {
  *
  * Deliberately conservative, and overridable:
  *   ?quality=low|medium|high   force a tier
+ *   &remember=1               save a forced choice (quality=auto clears it)
  *   ?safe=1                    lowest possible cost (no shadows, no reflection,
  *                              pixel ratio 1, minimum vegetation) — the escape
  *                              hatch when a machine cannot open the scene
@@ -141,28 +143,11 @@ function gpuRendererString(): string {
 }
 
 function detectTier(): QualityTier {
-  const params = new URLSearchParams(window.location.search);
-  const forced = params.get("quality");
-  if (forced === "low" || forced === "medium" || forced === "high") return forced;
-  if (params.get("safe") === "1") return "low";
-
   const nav = navigator as Navigator & { deviceMemory?: number };
   const cores = nav.hardwareConcurrency ?? 4;
   const memory = nav.deviceMemory ?? 4;
   const coarse = window.matchMedia?.("(pointer: coarse)").matches ?? false;
-  // "Small screen" means a phone/tablet, not a short browser window.
-  //
-  // The test was `Math.min(innerWidth, innerHeight) < 700`, which fires on any DESKTOP
-  // window shorter than 700 px — including a maximised 1914x653 browser on a widescreen
-  // monitor. That silently forced those users onto the LOW tier regardless of their GPU:
-  // no shadows, no reflection, 150-segment terrain, 55% vegetation.
-  //
-  // A width test is the right signal: a desktop window is always wider than it is tall,
-  // while a phone in portrait is narrow, and a phone in landscape is short but also
-  // narrow. Requiring BOTH dimensions to be small avoids catching a wide, short window.
-  const small = window.innerWidth < 900 && window.innerHeight < 700;
-
-  if (coarse && small) return "low";
+  if (smallTouch(coarse, innerWidth, innerHeight)) return "low";
 
   // GPU class decides the ceiling.
   //
@@ -495,7 +480,7 @@ let exposureHandle: ReturnType<typeof createAdaptiveResolution> | null = null;
  */
 let reflectionEnabled = true;
 
-/** True when the page was opened with ?safe=1 or on a tier that must stay cheap. */
+/** True when the page was opened with ?safe=1. */
 let safeMode = false;
 
 let daylightMode: DaylightMode = "day";
@@ -674,8 +659,10 @@ async function buildWorld(manager: SceneManager, mats: MaterialLibrary): Promise
     console.warn("Hangzhou data unavailable", error);
     return undefined;
   });
+  let assetError: unknown;
   const loading = safeMode ? undefined : loadDetails().catch(error => {
-    console.warn("Using procedural scenery", error);
+    assetError = error;
+    if (tierName !== "low") console.warn("Using procedural scenery", error);
     return undefined;
   });
   let details: Awaited<typeof loading>;
@@ -691,6 +678,15 @@ async function buildWorld(manager: SceneManager, mats: MaterialLibrary): Promise
       const city = await cityData;
       if (city) buildCity(terrain, city, pendingTiles);
       details = await loading;
+      if (!safeMode && tierName === "low" && !details) throw assetError ?? Error("缺少景观模型");
+      if (details && tierName === "low") {
+        for (const id of ["broadleaf0","broadleaf1","peach0","pine0","pine1","willow0","willow1"]) {
+          for (const part of ["Stem","Crown"]) {
+            if (!(details.grove.getObjectByName(id + part) instanceof THREE.Mesh))
+              throw Error("景观模型部件缺失：" + id + part);
+          }
+        }
+      }
       if (details) {
         detailTerrain(terrain.group, details, terrain.urbanAt);
         details.tower.traverse(o => {
@@ -1045,10 +1041,12 @@ async function boot(): Promise<void> {
     );
     return;
   }
-  tierName = detectTier();
+  const choice = bootQuality(location.search, detectTier, () => localStorage);
+  tierName = choice.name;
   tier = TIERS[tierName];
-  safeMode =
-    new URLSearchParams(window.location.search).get("safe") === "1" || tierName === "low";
+  safeMode = choice.safe;
+  canvas!.dataset.quality = tierName;
+  canvas!.dataset.safe = String(safeMode);
   if (safeMode) {
     tier = { ...tier, shadows: false, vegetationSpread: Math.min(tier.vegetationSpread, 0.5), maxPixelRatio: 1 };
   }
