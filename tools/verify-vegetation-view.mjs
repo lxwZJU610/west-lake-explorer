@@ -50,6 +50,22 @@ try {
   }
   // The crown touching the right edge must survive even though its centre is outside.
   check([2, 3], [1, 2, 3]);
+  const offscreen = { getRenderTarget: () => ({}) };
+  const versions = attributes.map(a => a.version);
+  const checkMirror = (x, y, z, ids) => {
+    mirror.lookAt(x, y, z);
+    mirror.updateMatrixWorld();
+    mesh.onBeforeRender(offscreen, null, mirror);
+    assert.deepEqual(Array.from(attributes[2].array.slice(0, mesh.count)), ids);
+    mesh.onAfterRender();
+    assert.equal(mesh.count, 3);
+    assert.deepEqual(attributes.map(a => a.version), versions);
+  };
+  // Main-visible order is 2,3 followed by the hidden tree 1.
+  checkMirror(0, 0, 1, [2, 3, 1]);
+  checkMirror(0, 0, -1, [2, 3]); // retain the crown touching the edge
+  checkMirror(0, 1, 0, []);
+  check([2, 3], [1, 2, 3]);
   // Two visible trees, three also needed by the mirror, capacity for four.
   checkUploads(3);
   for (const attribute of attributes) attribute.clearUpdateRanges();

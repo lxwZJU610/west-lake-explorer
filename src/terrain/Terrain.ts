@@ -18,6 +18,8 @@
  * All heights are metres above lake level (0).
  */
 import * as THREE from "three";
+import { addXiaoNorth } from "../buildings/XiaoyingNorth";
+import { bankY, islandBank, islandWater, rim } from "./Xiaoyingzhou";
 import { InstanceTiles } from "../scene/InstanceTiles";
 import { bounds, distToPolyline, isWater, toLocal } from "../core/geo";
 import { buildLakeMask } from "../core/lakeMask";
@@ -433,12 +435,12 @@ export async function buildTerrain(
 ): Promise<TerrainResult> {
   const group = new THREE.Group();
   group.name = "terrain";
-  const disposables: (THREE.BufferGeometry | THREE.Material)[] = [];
+  const disposables: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[] = [];
 
   const outer = LAKE_SHORELINE.outer;
   const holes = LAKE_SHORELINE.holes;
 
-  const isWaterAt = (x: number, z: number) => isWater(x, z, outer, holes);
+  const isWaterAt = (x: number, z: number) => islandWater(x,z) ?? isWater(x, z, outer, holes);
 
   // Fast raster of the same surveyed polygon: used for the ~45k grid vertices
   // and the shoreline band (~10k samples), where the exact polygon test is
@@ -1033,6 +1035,12 @@ export async function buildTerrain(
       for (let i = 0; i < pos2.count; i++) {
         const x = pos2.getX(i);
         const z = pos2.getZ(i);
+        // The perforated bank supplies all land inside this rim. Snapping the
+        // coarse basin onto the lagoon edge creates green wedges across it.
+        if (islandWater(x,z) !== undefined) {
+          pos2.setY(i, Math.min(-1.2, pos2.getY(i)));
+          continue;
+        }
         if (!isWaterAt(x, z)) continue;
         waterFlag[i] = 1;
         const [sx, sz] = nearestShore(x, z);
@@ -1755,6 +1763,18 @@ export async function buildTerrain(
     const b = bounds([ring]);
     const radius = Math.max(b.width, b.height) / 2;
 
+    if (ring === rim) {
+      const bank = islandBank();
+      const top = new THREE.Mesh(bank, mats.islandFloor());
+      top.name = "xiaoyingzhou-bank";
+      top.castShadow = top.receiveShadow = true;
+      group.add(top);
+      disposables.push(bank);
+      addXiaoNorth(group,disposables);
+      islands.push({ name, center: c, radius, ring });
+      continue;
+    }
+
     // Island land: the ring extruded up to a low bank, with a domed top.
     //
     // NOTE: `shape` is built in LOCAL coordinates (relative to the island
@@ -2335,6 +2355,7 @@ export async function buildTerrain(
    */
 
   const heightAt = (x: number, z: number): number => {
+    if (islandWater(x,z) === false) return bankY;
     const bankDist = lakeMask.distanceAt(x, z);
     if (isWaterAt(x, z)) {
       // Lake bed (negative). Callers use this to detect "not solid ground".
@@ -2355,7 +2376,7 @@ export async function buildTerrain(
     outerRings: outer,
     isWaterAt,
     shoreDistanceAt: (x: number, z: number) => lakeMask.distanceAt(x, z),
-    lakeInsideAt: lakeMask.insideAt,
+    lakeInsideAt: (x,z) => islandWater(x,z) ?? lakeMask.insideAt(x,z),
     heightAt,
     dispose: () => {
       for (const d of disposables) d.dispose();

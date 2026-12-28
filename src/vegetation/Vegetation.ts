@@ -398,7 +398,8 @@ export async function buildVegetation(
   }
 
   const rngCauseway = makeRng(seedBase + 1);
-  const rngIsland = makeRng(seedBase + 2);
+  const islandStream = makeRng(seedBase + 2);
+  let rngIsland: () => number = islandStream;
   const rngShore = makeRng(seedBase + 3);
   const rngHill = makeRng(seedBase + 4);
   const rngLotus = makeRng(seedBase + 5);
@@ -1407,11 +1408,19 @@ export async function buildVegetation(
       const bounds = ringBounds(island.ring);
       // Density per square metre differs hugely: 孤山 is parkland, the islets are
       // ornamental islands with a few trees and a lot of open grass.
-      const attempts = ornamental ? 1400 : 5200;
+      // Replant on the narrow banks around the lagoon, keeping the shrine axis clear.
+      const xiao = island.name === "小瀛洲";
+      // fec0904, standard seed: the old bank consumed draws [28724,35367).
+      // Keep that interval in the shared sequence, regardless of how many
+      // rejections, variants, or sway phases the new lagoon requires.
+      if (xiao) phaseRng = rngIsland = islandStream.fork(35367 - 28724);
+      const attempts = xiao ? 3600 : ornamental ? 1400 : 5200;
       for (let i = 0; i < attempts; i++) {
         const x = bounds.minX + rngIsland() * (bounds.maxX - bounds.minX);
         const z = bounds.minZ + rngIsland() * (bounds.maxZ - bounds.minZ);
         if (!insideRing(x, z, island.ring)) continue;
+        if (xiao && z < 434 && z > 372 && Math.abs(x - 263 + (z - 397)*.405) < 11) continue;
+        if (xiao && x > 256 && x < 273 && z > 462 && z < 476) continue;
         // Keep a clear margin at the edge: a tree standing on the rim reads as
         // floating above the water.
         if (ringEdgeDistance(x, z, island.ring) < 5) continue;
@@ -1482,6 +1491,7 @@ export async function buildVegetation(
         if (rngIsland() < 0.72) addReedAt(x, z, Math.max(-0.2, h));
         else if (h > 0.25) addIslandShrub(x, z, h);
       }
+      if (xiao) phaseRng = rngIsland = islandStream;
     }
   }
 

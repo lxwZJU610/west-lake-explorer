@@ -20,6 +20,7 @@
  * lake at 孤山), and the analytic field knows nothing about it.
  */
 import * as THREE from "three";
+import { bankY, islandWater } from "../terrain/Xiaoyingzhou";
 import { POIS } from "../config/pois";
 import { LAKE_SHORELINE, LINEAR_FEATURES } from "../data/geodata.generated";
 import { distToPolylines } from "../core/geo";
@@ -32,14 +33,21 @@ import type { TerrainResult } from "../terrain/Terrain";
 // ---------------------------------------------------------------------------
 
 /** mulberry32 — small, fast, well-distributed, fully reproducible. */
-export function makeRng(seed: number): () => number {
+export function makeRng(seed: number) {
   let s = seed >>> 0;
-  return function next(): number {
+  function next(): number {
     s = (s + 0x6d2b79f5) | 0;
     let t = Math.imul(s ^ (s >>> 15), 1 | s);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  // Branch from this exact state and reserve a stable interval in the parent.
+  next.fork = (draws: number): (() => number) => {
+    const start = s;
+    s = (s + Math.imul(draws, 0x6d2b79f5)) | 0;
+    return makeRng(start);
   };
+  return next;
 }
 
 // ---------------------------------------------------------------------------
@@ -458,6 +466,8 @@ export function buildGroundSampler(terrain: TerrainResult, triangular = false): 
   });
 
   const islandHeightAt = (x: number, z: number): number => {
+    const pool = islandWater(x,z);
+    if (pool !== undefined) return pool ? NaN : bankY;
     for (const g of islands) {
       const h = sampleGrid(g, x, z, 0.25);
       // Island rims are deliberately tucked below the waterline; treat that as

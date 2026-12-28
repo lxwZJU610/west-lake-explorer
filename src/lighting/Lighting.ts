@@ -15,6 +15,7 @@
  */
 import * as THREE from "three";
 import { buildSkyEnvironment } from "./SkyEnvironment";
+import { islandShadowReuse } from "./IslandShadowReuse";
 
 export type DaylightMode = "day" | "evening";
 
@@ -449,11 +450,19 @@ export function buildLighting(scene: THREE.Scene, renderer: THREE.WebGLRenderer)
   // Set order before Three builds the opaque list. Offscreen passes retain
   // the original order and clip coordinates (including oblique reflections).
   const previous = scene.onBeforeRender;
+  const after = scene.onAfterRender;
   const prepareSky: typeof previous = function (this: THREE.Scene, ...args) {
     previous.apply(this, args);
     sky.setBackgroundPass(args[0].getRenderTarget() === null);
+    if (!args[0].getRenderTarget()) islandShadows.begin(args[0], args[2]);
+    else if (args[0].shadowMap.autoUpdate || args[0].shadowMap.needsUpdate) islandShadows.invalidate();
+  };
+  const restoreShadow: typeof after = function (this: THREE.Scene, ...args) {
+    if (!args[0].getRenderTarget()) islandShadows.finish();
+    after.apply(this, args);
   };
   scene.onBeforeRender = prepareSky;
+  scene.onAfterRender = restoreShadow;
 
   // --- Environment map ---------------------------------------------------
   // Generated once here and swapped on every atmosphere change. Without it the
@@ -505,6 +514,8 @@ export function buildLighting(scene: THREE.Scene, renderer: THREE.WebGLRenderer)
   scene.add(sun.target);
 
   const sunTarget = sun.target;
+  const islandShadows = islandShadowReuse(scene, sun);
+  renderer.domElement.addEventListener("webglcontextrestored", islandShadows.invalidate);
 
   // --- Fill / bounce -----------------------------------------------------
   const hemi = new THREE.HemisphereLight(0xa8c6e4, 0x5a5f47, 0.85);
@@ -703,6 +714,9 @@ export function buildLighting(scene: THREE.Scene, renderer: THREE.WebGLRenderer)
     },
     dispose: () => {
       if (scene.onBeforeRender === prepareSky) scene.onBeforeRender = previous;
+      if (scene.onAfterRender === restoreShadow) scene.onAfterRender = after;
+      renderer.domElement.removeEventListener("webglcontextrestored", islandShadows.invalidate);
+      islandShadows.invalidate();
       sky.dispose();
       env?.dispose();
       sun.shadow.map?.dispose();

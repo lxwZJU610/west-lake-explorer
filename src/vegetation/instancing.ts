@@ -261,6 +261,9 @@ export class VegetationInstancer {
   private readonly clip = new THREE.Matrix4();
   private readonly lastClip = new THREE.Matrix4();
   private readonly frustum = new THREE.Frustum();
+  private readonly reflectedFrustum = new THREE.Frustum();
+  private readonly reflectedClip = new THREE.Matrix4();
+  private readonly instance = new THREE.Matrix4();
   private readonly bounds = new THREE.Sphere();
 
   /** Supply the live camera position so wind proximity fade follows the view. */
@@ -325,15 +328,33 @@ export class VegetationInstancer {
     if (tier.fadeFar === Infinity && tier.fadeNear === 0) return;
     const indices = new Uint32Array(slot.matrices.length).fill(0xffffffff);
     // Pack the main-camera subset first for every finite distance band.
-    // Shadow and mirror passes still draw the entire band.
+    // Shadows retain the entire band. Offscreen views test their own projection.
     const batch = Number.isFinite(tier.fadeFar) ? {
       members: new Uint32Array(indices.length), hidden: new Uint32Array(indices.length),
       total: mesh.count, visible: mesh.count,
     } : undefined;
     if (batch) {
       if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
-      mesh.onBeforeRender = (_renderer, _scene, camera) => {
-        mesh.count = camera === this.camera ? batch.visible : batch.total;
+      mesh.onBeforeRender = (renderer, _scene, camera) => {
+        if (camera === this.camera) {
+          mesh.count = batch.visible;
+          return;
+        }
+        mesh.count = batch.total;
+        if (!renderer?.getRenderTarget()) return;
+        // Use the virtual camera's final oblique clip plane and wider FOV.
+        // Scan the full distance band backwards, including main-hidden instances.
+        // Only trim a proven invisible suffix; no repacking or buffer uploads.
+        this.reflectedClip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+        this.reflectedFrustum.setFromProjectionMatrix(this.reflectedClip);
+        while (mesh.count > 0) {
+          mesh.getMatrixAt(mesh.count - 1, this.instance);
+          this.bounds.copy(mesh.geometry.boundingSphere!);
+          this.bounds.radius += 0.5; // local-space wind allowance, as in updateLod
+          this.bounds.applyMatrix4(this.instance).applyMatrix4(mesh.matrixWorld);
+          if (this.reflectedFrustum.intersectsSphere(this.bounds)) break;
+          mesh.count--;
+        }
       };
       mesh.onAfterRender = () => { mesh.count = batch.total; };
     }

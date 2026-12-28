@@ -232,7 +232,7 @@ export function buildCity(terrain: TerrainResult, data: CityData, deferred?: Arr
 
   for (const [id, name, kind, height, source, points] of data.buildings) {
     // The mapped octagonal footprint is the hand-built Baochu Pagoda itself.
-    if (id === 817478210) continue;
+    if (id === 817478210 || id === 331627807 || id === 30086294) continue;
     const ring = unpack(points);
     box.setFromPoints(ring).getCenter(center);
     box.getSize(size);
